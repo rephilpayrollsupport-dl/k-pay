@@ -201,10 +201,8 @@ var LBTN = '<span class="btn-logo"><img src="rephil.png" alt="Rephil"></span><sp
 function authShell(inner) {
   document.body.className = 'login'; document.title = 'Sign in · K-Pay';
   $('#root').innerHTML = '<section class="lg-art"><img class="lg-brand" src="psWide.png" alt="Payroll Support · Stations Department"><div class="lg-copy"><div class="kick">SSCC · CAPAREL · HEAD OFFICE</div>' +
-    '<h1 class="lg-name">K-Pay</h1><div class="lg-tag">Kaagapay sa Payroll</div><div class="lg-sub">Payroll Concerns and Resolution Portal</div><p>Raise payroll concerns for your station or for Head-Office employees, and follow each one until it is endorsed to HR.</p>' +
-    '<div class="lg-cards"><div><b>CAPAREL</b><span>Weekly · Sun – Sat</span></div><div><b>SSCC</b><span>' + e(semiText()) + '</span></div><div><b>Head Office</b><span>' + e(semiText()) + '</span></div></div>' +
-    '<ol class="lg-steps"><li><b>Raise</b> a concern: pick the employee and see their HR attendance summary</li><li><b>Add</b> all the dates in the cut-off</li><li><b>Submit</b> before the deadline and follow each one to HR</li></ol></div>' +
-    '<img class="lg-pic" src="cover.jpg" alt=""></section><section class="lg-form">' + inner + '</section>';
+    '<h1 class="lg-name">K-Pay</h1><div class="lg-tag">Kaagapay sa Payroll</div><div class="lg-sub">Payroll Concerns and Resolution Portal</div>' +
+    '<div class="lg-pills">' + ['Raise Concern', 'HR Attendance Summary', 'Multiple Dates', 'Validation', 'Endorse to HR', 'HR Results'].map(function (x) { return '<span>' + x + '</span>'; }).join('') + '</div></div></section><section class="lg-form">' + inner + '</section>';
   $$('[data-eye]').forEach(function (b) { b.onclick = function () { var i = document.getElementById(b.dataset.eye); i.type = i.type === 'password' ? 'text' : 'password'; }; });
 }
 PAGES.login = async function () {
