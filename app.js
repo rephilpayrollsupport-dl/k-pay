@@ -202,7 +202,7 @@ function authShell(inner) {
   document.body.className = 'login'; document.title = 'Sign in · K-Pay';
   $('#root').innerHTML = '<section class="lg-art"><img class="lg-brand" src="psWide.png" alt="Payroll Support · Stations Department"><div class="lg-copy"><div class="kick">SSCC · CAPAREL · HEAD OFFICE</div>' +
     '<h1 class="lg-name">K-Pay</h1><div class="lg-tag">Kaagapay sa Payroll</div><div class="lg-sub">Payroll Concerns and Resolution Portal</div>' +
-    '<div class="lg-pills">' + ['Raise Concern', 'HR Attendance Summary', 'Multiple Dates', 'Validation', 'Endorse to HR', 'HR Results'].map(function (x) { return '<span>' + x + '</span>'; }).join('') + '</div></div></section><section class="lg-form">' + inner + '</section>';
+    '</div></section><section class="lg-form">' + inner + '</section>';
   $$('[data-eye]').forEach(function (b) { b.onclick = function () { var i = document.getElementById(b.dataset.eye); i.type = i.type === 'password' ? 'text' : 'password'; }; });
 }
 PAGES.login = async function () {
