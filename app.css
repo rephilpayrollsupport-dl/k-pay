@@ -360,3 +360,11 @@ p.pad{padding:14px 18px;margin:0}
 @media(max-width:860px){.lg-name{font-size:42px!important}.lg-tag{font-size:18px}}
 body.login #root{display:grid;grid-template-columns:1.1fr 1fr;min-height:100vh;grid-column:1/-1}
 @media(max-width:860px){body.login #root{display:block}}
+/* K-Pay sign-in panel (Payroll Support format) */
+.lg-art{justify-content:flex-start}
+.lg-brand{width:min(420px,80%);padding:18px 22px;border-radius:22px;box-shadow:0 12px 30px rgba(0,0,0,.18)}
+.lg-copy{margin:auto 0}
+.lg-art .kick{color:#FFD23F;font-size:13px}
+.lg-pills{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px;max-width:640px}
+.lg-pills span{border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.08);color:#fff;border-radius:99px;padding:8px 16px;font-weight:700;font-size:14.5px}
+@media(max-width:860px){.lg-brand{width:230px;padding:10px 14px;border-radius:14px}.lg-copy{margin:0}.lg-pills{gap:7px;margin-top:14px}.lg-pills span{padding:6px 12px;font-size:12.5px}}
