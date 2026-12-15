@@ -150,12 +150,12 @@ async function page(title, kicker, html) {
   var counts = await badgeCounts(), p = S.route, root = $('#root');
   document.body.className = ''; document.title = title + ' · Payroll Concerns Portal';
   var fl = (S.flash || []).map(function (f) { return '<div class="alert ' + f[0] + '">' + f[1] + '</div>'; }).join(''); S.flash = [];
-  root.innerHTML = '<div class="shell"><aside class="side" id="side"><a class="brand" href="#/home"><img src="assets/psMark.png" alt=""><div><b>Payroll Concerns</b><span>STATIONS DEPARTMENT</span></div></a>' +
+  root.innerHTML = '<div class="shell"><aside class="side" id="side"><a class="brand" href="#/home"><img src="psMark.png" alt=""><div><b>Payroll Concerns</b><span>STATIONS DEPARTMENT</span></div></a>' +
     (S.seg ? '<a class="segchip" href="#/choose"><small>Working on</small><b>' + e(SEGMENTS[S.seg]) + '</b><span>Switch ⇄</span></a>' : '') +
     '<nav>' + navItems().map(function (n) { return '<a href="#/' + n[0] + '" class="' + (p === n[0] ? 'on' : '') + '"><i>' + n[1] + '</i>' + e(n[2]) + (counts[n[0]] ? '<em>' + counts[n[0]] + '</em>' : '') + '</a>'; }).join('') + '</nav>' +
     '<div class="grow"></div><div class="who"><b>' + e(S.me.name || userLabel(S.me.email)) + '</b><span>' + e(userLabel(S.me.email)) + ' · ' + e(S.me.role === 'admin' ? 'Payroll team' : S.me.role === 'ho' ? 'Head Office' : 'Station') + '</span>' +
     '<div class="row"><a class="btn sm ghost" href="#/password">Password</a><button class="btn sm ghost" id="logout" type="button">Log out</button></div></div></aside>' +
-    '<div class="backdrop" id="backdrop"></div><div class="main"><header class="mtop"><button class="ib" id="menu" type="button" aria-label="Menu">☰</button><img src="assets/psMark.png" alt=""><div class="mt-t"><b>' + e(title) + '</b><span>' + e(S.seg ? SEGMENTS[S.seg] : 'Payroll Concerns') + '</span></div></header>' +
+    '<div class="backdrop" id="backdrop"></div><div class="main"><header class="mtop"><button class="ib" id="menu" type="button" aria-label="Menu">☰</button><img src="psMark.png" alt=""><div class="mt-t"><b>' + e(title) + '</b><span>' + e(S.seg ? SEGMENTS[S.seg] : 'Payroll Concerns') + '</span></div></header>' +
     '<header class="phead"><div>' + (kicker ? '<div class="kick">' + e(kicker) + '</div>' : '') + '<h1>' + e(title) + '</h1></div></header>' +
     '<div class="page" id="pg">' + fl + html + '</div><footer class="foot">Payroll Support · Stations Department · Payroll Concerns Portal</footer></div></div>' +
     '<nav class="tabs">' + tabsFor().map(function (t) { return t[0] === 'menu' ? '<button type="button" class="tab" id="tabmenu"><i>' + t[1] + '</i><span>' + t[2] + '</span></button>' : '<a class="tab ' + (p === t[0] ? 'on' : '') + '" href="#/' + t[0] + '"><i>' + t[1] + '</i><span>' + e(t[2]) + '</span>' + (counts[t[0]] ? '<em>' + counts[t[0]] + '</em>' : '') + '</a>'; }).join('') + '</nav>';
@@ -199,16 +199,16 @@ function concernTable(rows, o) {
 /* ================= Sign in / sign up ================= */
 function authShell(inner) {
   document.body.className = 'login'; document.title = 'Sign in · Payroll Concerns Portal';
-  $('#root').innerHTML = '<section class="lg-art"><img class="lg-brand" src="assets/psWide.png" alt="Payroll Support · Stations Department"><div class="lg-copy"><div class="kick">SSCC · CAPAREL · HEAD OFFICE</div>' +
+  $('#root').innerHTML = '<section class="lg-art"><img class="lg-brand" src="psWide.png" alt="Payroll Support · Stations Department"><div class="lg-copy"><div class="kick">SSCC · CAPAREL · HEAD OFFICE</div>' +
     '<h1>Payroll Concerns Portal</h1><p>Raise payroll concerns for your station or for Head-Office employees, and follow each one until it is endorsed to HR.</p>' +
     '<div class="lg-cards"><div><b>CAPAREL</b><span>Weekly · Sun – Sat</span></div><div><b>SSCC</b><span>' + e(semiText()) + '</span></div><div><b>Head Office</b><span>' + e(semiText()) + '</span></div></div>' +
     '<ol class="lg-steps"><li><b>Raise</b> a concern: pick the employee and see their HR attendance summary</li><li><b>Add</b> all the dates in the cut-off</li><li><b>Submit</b> before the deadline and follow each one to HR</li></ol></div>' +
-    '<img class="lg-pic" src="assets/cover.jpg" alt=""></section><section class="lg-form">' + inner + '</section>';
+    '<img class="lg-pic" src="cover.jpg" alt=""></section><section class="lg-form">' + inner + '</section>';
   $$('[data-eye]').forEach(function (b) { b.onclick = function () { var i = document.getElementById(b.dataset.eye); i.type = i.type === 'password' ? 'text' : 'password'; }; });
 }
 PAGES.login = async function () {
-  if (!CFG.url || /YOUR-PROJECT/.test(CFG.url)) return authShell('<div class="lg-box"><img src="assets/psMark.png" class="lg-mark" alt=""><h2>Almost ready</h2><div class="alert warn">Open <b>config.js</b> in your GitHub repository and paste your Supabase Project URL and publishable key.</div></div>');
-  authShell('<form class="lg-box" id="lf" autocomplete="on"><img src="assets/psMark.png" class="lg-mark" alt=""><h2>Sign in</h2><p class="muted">Use the email (or username) and password given by the Payroll team.</p><div id="lerr"></div>' +
+  if (!CFG.url || /YOUR-PROJECT/.test(CFG.url)) return authShell('<div class="lg-box"><img src="psMark.png" class="lg-mark" alt=""><h2>Almost ready</h2><div class="alert warn">Open <b>config.js</b> in your GitHub repository and paste your Supabase Project URL and publishable key.</div></div>');
+  authShell('<form class="lg-box" id="lf" autocomplete="on"><img src="psMark.png" class="lg-mark" alt=""><h2>Sign in</h2><p class="muted">Use the email (or username) and password given by the Payroll team.</p><div id="lerr"></div>' +
     '<label>Email or username<input class="inp" name="email" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>' +
     '<label>Password<span class="pw"><input class="inp" type="password" name="password" id="pw" autocomplete="current-password" required><button type="button" class="pw-eye" data-eye="pw" aria-label="Show password">👁</button></span></label>' +
     '<button class="btn red big block">Sign in</button><p class="muted small">No login yet or forgot your password? Ask the Payroll team.</p><p class="muted small hidden" id="firstl">Setting up the portal? <a href="#/signup"><b>Create the admin account</b></a>.</p></form>');
@@ -222,8 +222,8 @@ PAGES.login = async function () {
 };
 PAGES.signup = async function () {
   var chk = await sb.rpc('check_invite', { p_email: '', p_code: '' });
-  if (chk.data !== 'first') return authShell('<div class="lg-box"><img src="assets/psMark.png" class="lg-mark" alt=""><h2>Ask the Payroll team</h2><p class="muted">Logins are made by the Payroll team. Ask them for your email (or username) and password.</p><a class="btn red" href="#/login">Back to sign in</a></div>');
-  authShell('<form class="lg-box" id="sf"><img src="assets/psMark.png" class="lg-mark" alt=""><h2>Create the admin account</h2><div class="alert info">No one has signed in yet, so this account becomes the <b>admin</b> (Payroll team). After this, only the admin makes logins.</div><div id="serr"></div>' +
+  if (chk.data !== 'first') return authShell('<div class="lg-box"><img src="psMark.png" class="lg-mark" alt=""><h2>Ask the Payroll team</h2><p class="muted">Logins are made by the Payroll team. Ask them for your email (or username) and password.</p><a class="btn red" href="#/login">Back to sign in</a></div>');
+  authShell('<form class="lg-box" id="sf"><img src="psMark.png" class="lg-mark" alt=""><h2>Create the admin account</h2><div class="alert info">No one has signed in yet, so this account becomes the <b>admin</b> (Payroll team). After this, only the admin makes logins.</div><div id="serr"></div>' +
     '<label>Your email<input class="inp" type="email" name="email" autocomplete="username" required></label><label>Your name<input class="inp" name="name" placeholder="Shown on endorsements" required></label>' +
     '<label>Password (8+ characters)<span class="pw"><input class="inp" type="password" name="p1" id="p1" minlength="8" autocomplete="new-password" required><button type="button" class="pw-eye" data-eye="p1">👁</button></span></label>' +
     '<label>Type it again<input class="inp" type="password" name="p2" minlength="8" autocomplete="new-password" required></label><button class="btn red big block">Create admin account</button></form>');
