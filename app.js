@@ -148,16 +148,16 @@ async function badgeCounts() {
 }
 async function page(title, kicker, html) {
   var counts = await badgeCounts(), p = S.route, root = $('#root');
-  document.body.className = ''; document.title = title + ' · Payroll Concerns Portal';
+  document.body.className = ''; document.title = title + ' · K-Pay';
   var fl = (S.flash || []).map(function (f) { return '<div class="alert ' + f[0] + '">' + f[1] + '</div>'; }).join(''); S.flash = [];
-  root.innerHTML = '<div class="shell"><aside class="side" id="side"><a class="brand" href="#/home"><img src="psMark.png" alt=""><div><b>Payroll Concerns</b><span>STATIONS DEPARTMENT</span></div></a>' +
+  root.innerHTML = '<div class="shell"><aside class="side" id="side"><a class="brand" href="#/home"><img src="psMark.png" alt=""><div><b>K-Pay</b><span>KAAGAPAY SA PAYROLL</span></div></a>' +
     (S.seg ? '<a class="segchip" href="#/choose"><small>Working on</small><b>' + e(SEGMENTS[S.seg]) + '</b><span>Switch ⇄</span></a>' : '') +
     '<nav>' + navItems().map(function (n) { return '<a href="#/' + n[0] + '" class="' + (p === n[0] ? 'on' : '') + '"><i>' + n[1] + '</i>' + e(n[2]) + (counts[n[0]] ? '<em>' + counts[n[0]] + '</em>' : '') + '</a>'; }).join('') + '</nav>' +
     '<div class="grow"></div><div class="who"><b>' + e(S.me.name || userLabel(S.me.email)) + '</b><span>' + e(userLabel(S.me.email)) + ' · ' + e(S.me.role === 'admin' ? 'Payroll team' : S.me.role === 'ho' ? 'Head Office' : 'Station') + '</span>' +
     '<div class="row"><a class="btn sm ghost" href="#/password">Password</a><button class="btn sm ghost" id="logout" type="button">Log out</button></div></div></aside>' +
     '<div class="backdrop" id="backdrop"></div><div class="main"><header class="mtop"><button class="ib" id="menu" type="button" aria-label="Menu">☰</button><img src="psMark.png" alt=""><div class="mt-t"><b>' + e(title) + '</b><span>' + e(S.seg ? SEGMENTS[S.seg] : 'Payroll Concerns') + '</span></div></header>' +
     '<header class="phead"><div>' + (kicker ? '<div class="kick">' + e(kicker) + '</div>' : '') + '<h1>' + e(title) + '</h1></div></header>' +
-    '<div class="page" id="pg">' + fl + html + '</div><footer class="foot">Payroll Support · Stations Department · Payroll Concerns Portal</footer></div></div>' +
+    '<div class="page" id="pg">' + fl + html + '</div><footer class="foot">K-Pay · Kaagapay sa Payroll · Payroll Concerns and Resolution Portal</footer></div></div>' +
     '<nav class="tabs">' + tabsFor().map(function (t) { return t[0] === 'menu' ? '<button type="button" class="tab" id="tabmenu"><i>' + t[1] + '</i><span>' + t[2] + '</span></button>' : '<a class="tab ' + (p === t[0] ? 'on' : '') + '" href="#/' + t[0] + '"><i>' + t[1] + '</i><span>' + e(t[2]) + '</span>' + (counts[t[0]] ? '<em>' + counts[t[0]] + '</em>' : '') + '</a>'; }).join('') + '</nav>';
   function drawer(o) { document.body.classList.toggle('drawer', o); }
   ['#menu', '#tabmenu'].forEach(function (s) { var b = $(s); if (b) b.onclick = function () { drawer(!document.body.classList.contains('drawer')); }; });
@@ -197,10 +197,11 @@ function concernTable(rows, o) {
 }
 
 /* ================= Sign in / sign up ================= */
+var LBTN = '<span class="btn-logo"><img src="rephil.png" alt="Rephil"></span><span>Sign in</span>';
 function authShell(inner) {
-  document.body.className = 'login'; document.title = 'Sign in · Payroll Concerns Portal';
+  document.body.className = 'login'; document.title = 'Sign in · K-Pay';
   $('#root').innerHTML = '<section class="lg-art"><img class="lg-brand" src="psWide.png" alt="Payroll Support · Stations Department"><div class="lg-copy"><div class="kick">SSCC · CAPAREL · HEAD OFFICE</div>' +
-    '<h1>Payroll Concerns Portal</h1><p>Raise payroll concerns for your station or for Head-Office employees, and follow each one until it is endorsed to HR.</p>' +
+    '<h1 class="lg-name">K-Pay</h1><div class="lg-tag">Kaagapay sa Payroll</div><div class="lg-sub">Payroll Concerns and Resolution Portal</div><p>Raise payroll concerns for your station or for Head-Office employees, and follow each one until it is endorsed to HR.</p>' +
     '<div class="lg-cards"><div><b>CAPAREL</b><span>Weekly · Sun – Sat</span></div><div><b>SSCC</b><span>' + e(semiText()) + '</span></div><div><b>Head Office</b><span>' + e(semiText()) + '</span></div></div>' +
     '<ol class="lg-steps"><li><b>Raise</b> a concern: pick the employee and see their HR attendance summary</li><li><b>Add</b> all the dates in the cut-off</li><li><b>Submit</b> before the deadline and follow each one to HR</li></ol></div>' +
     '<img class="lg-pic" src="cover.jpg" alt=""></section><section class="lg-form">' + inner + '</section>';
@@ -211,12 +212,12 @@ PAGES.login = async function () {
   authShell('<form class="lg-box" id="lf" autocomplete="on"><img src="psMark.png" class="lg-mark" alt=""><h2>Sign in</h2><p class="muted">Use the email (or username) and password given by the Payroll team.</p><div id="lerr"></div>' +
     '<label>Email or username<input class="inp" name="email" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>' +
     '<label>Password<span class="pw"><input class="inp" type="password" name="password" id="pw" autocomplete="current-password" required><button type="button" class="pw-eye" data-eye="pw" aria-label="Show password">👁</button></span></label>' +
-    '<button class="btn red big block">Sign in</button><p class="muted small">No login yet or forgot your password? Ask the Payroll team.</p><p class="muted small hidden" id="firstl">Setting up the portal? <a href="#/signup"><b>Create the admin account</b></a>.</p></form>');
+    '<button class="btn kpay big block" id="lbtn">' + LBTN + '</button><p class="muted small">No login yet or forgot your password? Ask the Payroll team.</p><p class="muted small hidden" id="firstl">Setting up the portal? <a href="#/signup"><b>Create the admin account</b></a>.</p></form>');
   sb.rpc('check_invite', { p_email: '', p_code: '' }).then(function (r) { if (r.data === 'first') $('#firstl').classList.remove('hidden'); });
   $('#lf').onsubmit = async function (ev) {
-    ev.preventDefault(); var f = ev.target, btn = $('button.red', f); btn.disabled = true; btn.textContent = 'Signing in…';
+    ev.preventDefault(); var f = ev.target, btn = $('#lbtn', f); btn.disabled = true; btn.textContent = 'Signing in…';
     var r = await sb.auth.signInWithPassword({ email: loginEmail(f.email.value), password: f.password.value });
-    if (r.error) { $('#lerr').innerHTML = '<div class="alert bad">' + e(errText(r.error)) + '</div>'; btn.disabled = false; btn.textContent = 'Sign in'; return; }
+    if (r.error) { $('#lerr').innerHTML = '<div class="alert bad">' + e(errText(r.error)) + '</div>'; btn.disabled = false; btn.innerHTML = LBTN; return; }
     await afterLogin(true);
   };
 };
