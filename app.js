@@ -1,4 +1,4 @@
-/* Payroll Concerns Portal — GitHub Pages + Supabase */
+/* K-Pay · Kaagapay sa Payroll — Payroll Concerns and Resolution Portal (GitHub Pages + Supabase) */
 (function () {
 'use strict';
 var CFG = window.PC_CONFIG || {}, sb = null;
@@ -155,7 +155,7 @@ async function page(title, kicker, html) {
     '<nav>' + navItems().map(function (n) { return '<a href="#/' + n[0] + '" class="' + (p === n[0] ? 'on' : '') + '"><i>' + n[1] + '</i>' + e(n[2]) + (counts[n[0]] ? '<em>' + counts[n[0]] + '</em>' : '') + '</a>'; }).join('') + '</nav>' +
     '<div class="grow"></div><div class="who"><b>' + e(S.me.name || userLabel(S.me.email)) + '</b><span>' + e(userLabel(S.me.email)) + ' · ' + e(S.me.role === 'admin' ? 'Payroll team' : S.me.role === 'ho' ? 'Head Office' : 'Station') + '</span>' +
     '<div class="row"><a class="btn sm ghost" href="#/password">Password</a><button class="btn sm ghost" id="logout" type="button">Log out</button></div></div></aside>' +
-    '<div class="backdrop" id="backdrop"></div><div class="main"><header class="mtop"><button class="ib" id="menu" type="button" aria-label="Menu">☰</button><img src="psMark.png" alt=""><div class="mt-t"><b>' + e(title) + '</b><span>' + e(S.seg ? SEGMENTS[S.seg] : 'Payroll Concerns') + '</span></div></header>' +
+    '<div class="backdrop" id="backdrop"></div><div class="main"><header class="mtop"><button class="ib" id="menu" type="button" aria-label="Menu">☰</button><img src="psMark.png" alt=""><div class="mt-t"><b>' + e(title) + '</b><span>' + e(S.seg ? SEGMENTS[S.seg] : 'K-Pay') + '</span></div></header>' +
     '<header class="phead"><div>' + (kicker ? '<div class="kick">' + e(kicker) + '</div>' : '') + '<h1>' + e(title) + '</h1></div></header>' +
     '<div class="page" id="pg">' + fl + html + '</div><footer class="foot">K-Pay · Kaagapay sa Payroll · Payroll Concerns and Resolution Portal</footer></div></div>' +
     '<nav class="tabs">' + tabsFor().map(function (t) { return t[0] === 'menu' ? '<button type="button" class="tab" id="tabmenu"><i>' + t[1] + '</i><span>' + t[2] + '</span></button>' : '<a class="tab ' + (p === t[0] ? 'on' : '') + '" href="#/' + t[0] + '"><i>' + t[1] + '</i><span>' + e(t[2]) + '</span>' + (counts[t[0]] ? '<em>' + counts[t[0]] + '</em>' : '') + '</a>'; }).join('') + '</nav>';
@@ -746,7 +746,7 @@ async function hrExcel(H) {
     sum.push(['Total', H.rows.length], [], ['Group of employees', H.prog], ['Payroll concerns for', H.cutLong]);
     var ws = XLSX.utils.aoa_to_sheet(sum); ws['!cols'] = [{ wch: 22 }, { wch: 26 }]; XLSX.utils.book_append_sheet(wb, ws, 'Summary');
   }
-  XLSX.writeFile(wb, ('Payroll Concerns ' + H.prog + ' ' + H.cut).replace(/[^\w .-]+/g, '-').replace(/-+/g, '-') + '.xlsx');
+  XLSX.writeFile(wb, ('K-Pay Payroll Concerns ' + H.prog + ' ' + H.cut).replace(/[^\w .-]+/g, '-').replace(/-+/g, '-') + '.xlsx');
 }
 function sortHR(rows) { var o = { NORTH: 0, SOUTH: 1, VISMIN: 2 }; return rows.sort(function (a, b) { return (o[grpOf(a)] - o[grpOf(b)]) || String(a.company).localeCompare(b.company) || a.emp_name.localeCompare(b.emp_name); }); }
 
@@ -1022,7 +1022,7 @@ PAGES.users = async function () {
   var pg = await page('Users', 'Logins · ' + prof.filter(function (p) { return p.active; }).length + ' active', h);
   $$('[data-eye2]', pg).forEach(function (b) { b.onclick = function () { var i = b.previousElementSibling; i.type = i.type === 'password' ? 'text' : 'password'; }; });
   var sh = $('#ushow', pg); if (sh) sh.onchange = function () { $$('#ust tbody tr', pg).forEach(function (tr) { tr.style.display = !sh.value || tr.dataset.k === sh.value ? '' : 'none'; }); };
-  if (res && res.ok.length) $('#resxl', pg).onclick = function () { run('Making the Excel…', async function () { await needXLSX(); var ws = XLSX.utils.json_to_sheet(res.ok.map(function (r) { return { 'Station / name': r.name, 'Email or username': r.login, Password: r.pass || '', 'Sign-in link': location.origin + location.pathname }; })); ws['!cols'] = [{ wch: 30 }, { wch: 30 }, { wch: 16 }, { wch: 48 }]; var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Logins'); XLSX.writeFile(wb, 'Payroll Concerns Portal - logins.xlsx'); }); };
+  if (res && res.ok.length) $('#resxl', pg).onclick = function () { run('Making the Excel…', async function () { await needXLSX(); var ws = XLSX.utils.json_to_sheet(res.ok.map(function (r) { return { 'Station / name': r.name, 'Email or username': r.login, Password: r.pass || '', 'Sign-in link': location.origin + location.pathname }; })); ws['!cols'] = [{ wch: 30 }, { wch: 30 }, { wch: 16 }, { wch: 48 }]; var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Logins'); XLSX.writeFile(wb, 'K-Pay - logins.xlsx'); }); };
   // one row
   $$('[data-save]', pg).forEach(function (b) { b.onclick = async function () {
     var tr = b.closest('tr'), login = $('.ul', tr).value.trim(), pass = $('.upw', tr).value, out = { ok: [], bad: [] };
