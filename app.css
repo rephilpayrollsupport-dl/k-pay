@@ -368,3 +368,12 @@ body.login #root{display:grid;grid-template-columns:1.1fr 1fr;min-height:100vh;g
 .lg-pills{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px;max-width:640px}
 .lg-pills span{border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.08);color:#fff;border-radius:99px;padding:8px 16px;font-weight:700;font-size:14.5px}
 @media(max-width:860px){.lg-brand{width:230px;padding:10px 14px;border-radius:14px}.lg-copy{margin:0}.lg-pills{gap:7px;margin-top:14px}.lg-pills span{padding:6px 12px;font-size:12.5px}}
+/* K-Pay centered name */
+.lg-art{align-items:center;text-align:center}
+.lg-brand{align-self:center}
+.lg-copy{margin:auto;display:flex;flex-direction:column;align-items:center;padding-bottom:6vh}
+.lg-name{font-size:84px!important;margin:10px 0 4px!important;text-shadow:0 6px 24px rgba(0,0,0,.25)}
+.lg-tag{font-size:26px}
+.lg-sub{font-style:italic;font-weight:600;font-size:17px;opacity:.95}
+.lg-copy .kick{letter-spacing:.18em}
+@media(max-width:860px){.lg-name{font-size:52px!important}.lg-tag{font-size:19px}.lg-sub{font-size:14.5px}.lg-copy{padding-bottom:0}}
