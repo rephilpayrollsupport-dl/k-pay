@@ -346,3 +346,17 @@ p.pad{padding:14px 18px;margin:0}
 .grid2{align-items:start}
 .t.ulog td{vertical-align:middle}.t.ulog .inp.sm{min-width:170px}.t.ulog .pw .inp{padding-right:36px}.t.ulog .pw-eye{font-size:14px;padding:4px}
 @media (max-width:860px){.t.ulog thead{display:none}.t.ulog,.t.ulog tbody,.t.ulog tr,.t.ulog td{display:block;width:100%}.t.ulog tr{padding:12px 14px;border-bottom:1px solid var(--line)}.t.ulog td{border:0;padding:4px 0}.t.ulog .inp.sm{width:100%}}
+
+/* K-Pay branding */
+.lg-art .kick{color:#8FD3FF}
+.lg-name{font-size:56px!important;letter-spacing:-.02em;line-height:1}
+.lg-tag{font-size:22px;font-weight:800;color:#8FD3FF;margin-top:6px}
+.lg-sub{font-size:16px;font-weight:700;color:#fff;opacity:.92;margin:4px 0 6px;letter-spacing:.01em}
+.btn.kpay{background:#1E6FE6;border-color:#1E6FE6;color:#fff;gap:12px;box-shadow:0 8px 20px rgba(30,111,230,.28)}
+.btn.kpay:hover{background:#1559C2}
+.btn.kpay:disabled{opacity:.75}
+.btn-logo{background:#fff;border-radius:99px;padding:3px 8px;display:inline-flex;align-items:center}
+.btn-logo img{height:30px;width:auto;display:block}
+@media(max-width:860px){.lg-name{font-size:42px!important}.lg-tag{font-size:18px}}
+body.login #root{display:grid;grid-template-columns:1.1fr 1fr;min-height:100vh;grid-column:1/-1}
+@media(max-width:860px){body.login #root{display:block}}
