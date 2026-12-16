@@ -174,7 +174,7 @@ function needXLSX() { return typeof XLSX !== 'undefined' ? Promise.resolve() : l
 /* ---------- router ---------- */
 function go(page, q) { var h = '#/' + page + (q ? '?' + new URLSearchParams(q).toString() : ''); if (location.hash === h) route(); else location.hash = h; }
 function parseHash() { var h = location.hash.replace(/^#\/?/, ''), i = h.indexOf('?'); return { page: (i < 0 ? h : h.slice(0, i)) || 'home', q: Object.fromEntries(new URLSearchParams(i < 0 ? '' : h.slice(i + 1))) }; }
-var PAGES = {}, ADMIN_PAGES = ['validate', 'endorse', 'batches', 'batch', 'all', 'users', 'stations', 'employees', 'settings', 'deadlines', 'attupload', 'setup'], STATION_PAGES = ['roster', 'att'];
+var PAGES = {}, ADMIN_PAGES = ['validate', 'endorse', 'batches', 'batch', 'all', 'users', 'stations', 'employees', 'settings', 'deadlines', 'attupload', 'setup', 'addback', 'upx'], STATION_PAGES = ['roster', 'att'];
 var routing = false;
 async function route() {
   if (routing) return; routing = true;
@@ -196,7 +196,7 @@ async function route() {
 window.addEventListener('hashchange', route);
 
 /* ---------- layout ---------- */
-var PS_NAV = [['-', 'Payroll Support'], ['ps-st', '🏷', 'Station Records', 'support/#stlist'], ['ps-att', '📅', 'HR Attendance Processed', 'support/#att'], ['ps-ab', '₱', 'Add-back Report', 'support/#dash'], ['ps-upx', '✔', 'Uploadtrix', 'support/#upx'], ['ps-all', '⋯', 'All Payroll Support tools', 'support/#home']];
+var PS_NAV = [['-', 'Payroll Support'], ['addback', '₱', 'Add-back Report'], ['upx', '✔', 'Uploadtrix']];
 function navItems() {
   if (S.me.role === 'admin') return [['home', '▦', 'Dashboard'], ['validate', '☰', 'Payroll Concerns'], ['raise', '+', 'Raise a Concern'], ['deadlines', '⏱', 'Cut-offs & Deadlines'], ['employees', '👥', 'Active List of Employees'], ['attupload', '🗓', 'HR Attendance Summary'], ['users', '👤', 'Users'], ['stations', '⛽', 'Stations'], ['settings', '⚙', 'Settings']].concat(PS_NAV);
   if (S.me.role === 'ho') return [['raise', '+', 'Raise a Concern'], ['mine', '☰', 'My Concerns']];
@@ -1216,7 +1216,6 @@ PAGES.attupload = async function () {
   srch += '</div>';
   var h = srch + '<div class="card upl"><h3>Import this week’s HR Attendance Summary Processed</h3><p class="muted">Upload HR’s file (for example <i>Attendance for October 18 – 24, 2026.xlsx</i>). The sheet with <b>Employee, Employee Name, Location, Target Date, Card In, Card Out</b> is read, with all its columns. When a CAPAREL station raises a concern and picks an employee, it sees that employee’s full attendance summary from this file, with the concern dates highlighted. Uploading the same week again replaces it.</p>' +
     '<label class="drop" id="attdrop"><input type="file" id="attfile" accept=".xlsx,.xls,.csv"><span class="di">⬆</span><b>Choose the Excel file</b><small>or drop it here</small></label><div id="attinfo" class="muted small"></div><div class="row"><button class="btn red" id="attgo" type="button" disabled>Upload &amp; publish</button><div class="progress hidden" id="attprog"><i></i></div></div></div>' +
-    '<div class="card upl"><h3>Load from the Payroll Support module</h3><p class="muted">Every week imported in <a href="support/#att">Payroll Support → HR Attendance Processed</a> can be shown to the stations here too, without uploading the file again. <b>Load new weeks</b> adds the weeks K-Pay doesn’t have yet; tick the box to also refresh weeks already here.</p><p class="small" id="psinfo">Checking the Payroll Support module…</p><div class="row"><button class="btn red" id="psload" type="button" disabled>↻ Load new weeks</button><label class="small"><input type="checkbox" id="psall"> also replace weeks already in K-Pay</label><div class="progress hidden" id="psprog"><i></i></div></div></div>' +
     '<div class="card flush"><div class="tw"><table class="t"><thead><tr><th>Week</th><th class="c">Rows</th><th>Uploaded</th><th>Status</th><th></th></tr></thead><tbody>' +
     (weeks.length ? weeks.map(function (w) { return '<tr><td><b>' + e(plabel(w.week, w.week_end, true)) + '</b>' + (w.sample ? ' <span class="badge tst">Sample · Test Station only</span>' : '') + '<small>' + e(w.file_name) + '</small></td><td class="c">' + (w.rows_count || 0).toLocaleString() + '</td><td>' + e(dtime(w.uploaded_at)) + '</td><td>' + (w.published ? '<span class="badge b-validated">Shown to stations</span>' : '<span class="badge b-draft">Hidden</span>') + '</td><td class="nowrap"><button class="btn sm ghost" data-tg="' + w.week + '" data-p="' + (w.published ? 1 : 0) + '">' + (w.published ? 'Hide' : 'Show') + '</button> <button class="btn sm ghost danger" data-rm="' + w.week + '">Remove</button></td></tr>'; }).join('') : '<tr><td colspan="5" class="empty">No week uploaded yet.</td></tr>') +
     '</tbody></table></div></div><div class="card row spread"><div><b>Test Station sample</b><p class="muted small" style="margin:2px 0 0">Puts example HR Attendance Processed (last 2 weeks and the weeks of its concerns) on the Test Station’s 3 CAPAREL employees, so you can see how it looks in a concern. Only the Test Station sees the sample weeks.</p></div><button class="btn" type="button" id="tsamp">↻ Reload Test Station sample</button></div><form class="row muted small" id="keepf">Keep the latest <input class="inp sm" style="width:70px" type="number" name="keep" min="4" max="52" value="' + e(S.set.att_keep || 10) + '"> weeks (older weeks are removed to save space). <button class="btn sm ghost">Save</button></form>';
@@ -1282,53 +1281,6 @@ PAGES.attupload = async function () {
       gob.disabled = false;
     } catch (er) { info.textContent = 'Could not read the file: ' + er.message; }
   }
-  // ---- Payroll Support module → K-Pay (the weeks imported there are shown to the stations here)
-  var psb = $('#psload', pg), psi = $('#psinfo', pg), psbar = $('#psprog', pg), psTabs = [];
-  var have = {}; weeks.forEach(function (w) { if (!w.sample) have[w.week] = 1; });
-  (async function () {
-    try {
-      var all = must(await sb.from('ps_sheets').select('name,rows').like('name', 'ATT %').order('name')) || [];
-      psTabs = all.filter(function (t) { return /^ATT \d{4}-\d{2}-\d{2}$/.test(t.name); });
-      var nw = psTabs.filter(function (t) { return !have[t.name.slice(4)]; }).length;
-      psi.innerHTML = psTabs.length ? '<b>' + psTabs.length + ' week(s)</b> in Payroll Support (' + e(plabelOf('CAP', psTabs[0].name.slice(4))) + ' to ' + e(plabelOf('CAP', psTabs[psTabs.length - 1].name.slice(4))) + ') · <b>' + nw + ' not yet in K-Pay</b>.' : 'No HR Attendance Processed week in the Payroll Support module yet.';
-      psb.disabled = !psTabs.length;
-    } catch (er) { psi.textContent = 'Could not read the Payroll Support module: ' + errText(er); }
-  })();
-  async function psRead(name) {   // one Payroll Support tab → rows of cells
-    var m = (must(await sb.from('ps_sheets').select('version').eq('name', name)) || [])[0]; if (!m) return [];
-    var parts = must(await sb.from('ps_parts').select('part,data').eq('name', name).eq('version', m.version).order('part')) || [];
-    var t = parts.map(function (x) { return x.data; }).join(''), txt;
-    if (t[0] === 'J') txt = t.slice(1);
-    else { var bs = atob(t.slice(1)), u8 = new Uint8Array(bs.length); for (var i = 0; i < bs.length; i++) u8[i] = bs.charCodeAt(i); txt = await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'))).text(); }
-    return JSON.parse(txt, function (k, v) { return v && typeof v === 'object' && !Array.isArray(v) && typeof v.$d === 'number' && Object.keys(v).length === 1 ? new Date(v.$d) : v; });
-  }
-  psb.onclick = async function () {
-    var redo = $('#psall', pg).checked, todo = psTabs.filter(function (t) { return redo || !have[t.name.slice(4)]; });
-    if (!todo.length) { psi.innerHTML = '✓ K-Pay already has every week from the Payroll Support module.'; return; }
-    psb.disabled = true; psbar.classList.remove('hidden'); var total = 0;
-    try {
-      for (var n = 0; n < todo.length; n++) {
-        psi.textContent = 'Reading ' + todo[n].name.replace('ATT ', 'week of ') + ' (' + (n + 1) + ' of ' + todo.length + ')…';
-        var vals = await psRead(todo[n].name), got = buildAtt(vals, vals); if (!got || !got.rows.length) continue;
-        var byW = {}; got.rows.forEach(function (r) { var w = period('CAP', r.d)[0]; (byW[w] = byW[w] || []).push(r); });
-        var wk = todo[n].name.slice(4), R = byW[wk] || [];   // the tab's own week (a few rows of the next day stay with their week)
-        Object.keys(byW).forEach(function (w2) { if (w2 !== wk && byW[w2].length > R.length) { wk = w2; R = byW[w2]; } });
-        must(await sb.from('att_weeks').delete().eq('week', wk));
-        must(await sb.from('att_weeks').insert({ week: wk, week_end: addDays(wk, 6), rows_count: R.length, file_name: 'Payroll Support · ' + todo[n].name, head: got.head, published: true, uploaded_by: S.me.id }));
-        for (var i = 0; i < R.length; i += 500) {
-          must(await sb.from('attendance').insert(R.slice(i, i + 500).map(function (r) { return Object.assign({ week: wk }, r); }), { defaultToNull: false }));
-          $('i', psbar).style.width = Math.round(((n + Math.min(1, (i + 500) / R.length)) / todo.length) * 100) + '%';
-        }
-        total += R.length;
-      }
-      var allw = must(await sb.from('att_weeks').select('week').eq('sample', false)) || [];   // loading from Payroll Support keeps every week: raise “keep the latest” so a later upload doesn't drop them
-      if (allw.length > (+S.set.att_keep || 10)) must(await sb.from('settings').upsert({ k: 'att_keep', v: String(Math.min(52, allw.length)) }));
-      try { await sb.rpc('sync_date_hired'); } catch (x) {}
-      try { await sb.rpc('seed_test_samples'); } catch (x) {}
-      await loadBasics();
-      flash('✓ ' + total.toLocaleString() + ' attendance rows from ' + todo.length + ' week(s) of the Payroll Support module are now shown to the stations.'); route();
-    } catch (er) { psi.textContent = 'Stopped: ' + errText(er) + '. Click again — weeks are replaced, nothing is doubled.'; psb.disabled = false; }
-  };
   f.onchange = function () { if (f.files[0]) read(f.files[0]); };
   var drop = $('#attdrop', pg);
   ['dragover', 'dragenter'].forEach(function (t) { drop.addEventListener(t, function (ev) { ev.preventDefault(); drop.classList.add('over'); }); });
@@ -1579,6 +1531,387 @@ PAGES.settings = async function () {
     await loadBasics(); flash('Tagging saved.'); route();
   };
 };
+
+/* ================= Add-back Report & Uploadtrix =================
+   K-Pay's own pages, copied from the Payroll Support module. The add-back engine, station notices (JPG),
+   PPT / Annex / Excel reports and the Uploadtrix report come from ab-lib.js (the Payroll Support library). */
+var AB = { cuts: null, comps: null, cur: null, A: null, sel: {}, charts: {}, upx: null, upxCur: null };
+var AB_CDN = 'https://cdn.jsdelivr.net/npm/';
+function abBase() {   // engine + logos + charts (light)
+  if (AB.baseP) return AB.baseP;
+  AB.baseP = (async function () {
+    await loadScript('ab-lib.js?v=7'); await loadScript('ab-assets.js?v=7');
+    try { await loadScript(AB_CDN + 'chart.js@4.4.1/dist/chart.umd.js'); } catch (x) {}
+    if (!$('#jpg-host')) { var h = document.createElement('div'); h.id = 'jpg-host'; document.body.appendChild(h); }
+    XL.ui.guard = abGuard; XL.ui.busy = function (on, t, p) { busy(on, t, p); };
+  })();
+  AB.baseP.catch(function () { AB.baseP = null; });
+  return AB.baseP;
+}
+function abHeavy() {   // pictures, ZIP, PDF, PPT, Word, Excel (only when making a file)
+  if (AB.heavyP) return AB.heavyP;
+  AB.heavyP = (async function () {
+    busy(true, 'Loading the report tools…');
+    await Promise.all([
+      typeof html2canvas !== 'undefined' ? 0 : loadScript(AB_CDN + 'html2canvas@1.4.1/dist/html2canvas.min.js'),
+      typeof JSZip !== 'undefined' ? 0 : loadScript(AB_CDN + 'jszip@3.10.1/dist/jszip.min.js'),
+      typeof PptxGenJS !== 'undefined' ? 0 : loadScript(AB_CDN + 'pptxgenjs@3.12.0/dist/pptxgen.bundle.js'),
+      typeof docx !== 'undefined' ? 0 : loadScript(AB_CDN + 'docx@8.5.0/build/index.umd.js'),
+      typeof ExcelJS !== 'undefined' ? 0 : loadScript(AB_CDN + 'exceljs@4.4.0/dist/exceljs.min.js'),
+      (window.jspdf ? Promise.resolve() : loadScript(AB_CDN + 'jspdf@2.5.1/dist/jspdf.umd.min.js')).then(function () { return loadScript(AB_CDN + 'jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js'); }),
+      needXLSX()
+    ]);
+  })();
+  AB.heavyP.catch(function () { AB.heavyP = null; });
+  return AB.heavyP;
+}
+function abGuard(label, fn) { return run(label, async function () { await abHeavy(); busy(true, label); return await fn(); }).catch(function () {}); }
+function abUser() { return { name: S.me.name || userLabel(S.me.email), position: S.set.ab_position || 'Payroll Support Assistant', username: S.me.email }; }
+function peso(n, d) { return (n < 0 ? '-' : '') + '₱' + Math.abs(+n || 0).toLocaleString('en-US', { minimumFractionDigits: d === undefined ? 2 : d, maximumFractionDigits: d === undefined ? 2 : d }); }
+function abSun(d) { var x = D(d); x.setDate(x.getDate() - x.getDay()); return iso(x); }
+function abWeek(s) { return s ? ENG.cutoffLong(D(s), D(addDays(s, 6))) : ''; }
+function abSundays(sel) {   // the payroll weeks to pick from (Sunday–Saturday)
+  var base = abSun(iso(new Date())), out = [], seen = {};
+  for (var i = -30; i <= 10; i++) { var s = addDays(base, 7 * i); out.push(s); seen[s] = 1; }
+  if (sel && !seen[sel]) out.push(sel);
+  return out.sort().reverse().map(function (s) { return '<option value="' + s + '"' + (s === sel ? ' selected' : '') + '>' + e(abWeek(s)) + '</option>'; }).join('');
+}
+function abTSV(t) {   // pasted Excel cells → rows
+  var rows = [], row = [], cell = '', q = false, i = 0; t = String(t || '').replace(/\r\n?/g, '\n');
+  for (; i < t.length; i++) { var c = t[i]; if (q) { if (c === '"') { if (t[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; } else if (c === '"' && cell === '') q = true; else if (c === '\t') { row.push(cell); cell = ''; } else if (c === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; } else cell += c; }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter(function (r) { return r.some(function (v) { return String(v).trim() !== ''; }); });
+}
+function abBatch(r) {   // a K-Pay cut-off row → the shape the Payroll Support engine uses
+  var st = r.start ? abSun(r.start) : '', rs = r.reflect_start ? abSun(r.reflect_start) : '';
+  return { id: r.id, tab: r.tab, start: st, end: st ? addDays(st, 6) : '', reflectStart: rs, reflectEnd: rs ? addDays(rs, 6) : '', reportDate: r.report_date || '',
+    lastLabel: r.last_label || '', lastCount: r.last_count === null || r.last_count === undefined ? '' : r.last_count, preparedBy: r.prepared_by || '', position: r.position || '',
+    notice: r.notice || '', challenges: r.challenges || '', actions: r.actions || '' };
+}
+async function abComps() {
+  if (AB.comps) return AB.comps;
+  var rows = must(await sb.from('ab_companies').select('*').order('sort')) || [];
+  AB.compList = rows;
+  return (AB.comps = rows.filter(function (c) { return c.sc; }).map(function (c) { return { code: c.sc, name: c.new_name || c.old_name, abbr: c.code }; }).sort(function (a, b) { return a.code < b.code ? -1 : 1; }));
+}
+async function abCuts(force) {
+  if (AB.cuts && !force) return AB.cuts;
+  return (AB.cuts = must(await sb.from('ab_cutoffs').select('id,tab,start,reflect_start,rows_count,updated_at').order('start', { ascending: false })) || []);
+}
+async function abOpen(id) {   // load one cut-off (and the one before it, for the comparison)
+  var comps = await abComps(), cuts = await abCuts();
+  var r = (must(await sb.from('ab_cutoffs').select('*').eq('id', id)) || [])[0]; if (!r) throw new Error('Cut-off not found.');
+  var b = abBatch(r), prev = null;
+  cuts.forEach(function (c) { if (c.start && b.start && c.start < b.start && (!prev || c.start > prev.start)) prev = c; });
+  var norm = ENG.normalize(r.vals || [], comps), prevRows = [];
+  if (norm.error) toast(e('“' + r.tab + '”: ' + norm.error), true);
+  if (prev) { var pr = (must(await sb.from('ab_cutoffs').select('*').eq('id', prev.id)) || [])[0]; if (pr) { prevRows = ENG.normalize(pr.vals || [], comps).rows; var pb = abBatch(pr); b.lastCount = prevRows.length; b.lastLabel = ENG.cutoffShort(D(pb.start), D(pb.end)); b.lastTab = pr.tab; } }
+  AB.cur = { row: r, batch: b }; AB.A = ENG.analyze(norm.rows, b, comps, prevRows); AB.A.excluded = norm.excluded; AB.sel = {};
+  try { sessionStorage.setItem('ab_cut', id); } catch (x) {}
+}
+function abMeta() { var b = Object.assign({}, AB.cur.batch), n = $('#st-notice'); if (n) b.notice = n.value; if (!b.preparedBy) b.preparedBy = abUser().name; if (!b.position) b.position = abUser().position; return b; }
+async function abSave(fields) {   // save cut-off settings (notice, challenges, actions, dates…)
+  fields.updated_at = new Date().toISOString(); fields.updated_by = S.me.id;
+  must(await sb.from('ab_cutoffs').update(fields).eq('id', AB.cur.row.id));
+  Object.assign(AB.cur.row, fields); var nb = abBatch(AB.cur.row); ['lastCount', 'lastLabel', 'lastTab'].forEach(function (k) { nb[k] = AB.cur.batch[k]; }); AB.cur.batch = nb;
+}
+function abKpi(v, l, s, c) { return '<div class="kpi"' + (c ? ' style="--kc:' + c + ';--kc2:' + c + '"' : '') + '><b>' + v + '</b><span>' + l + '</span><small class="muted">' + (s || '') + '</small></div>'; }
+function abTable(head, rows) { return '<div class="tw"><table class="t"><thead><tr>' + head.map(function (h, i) { return '<th class="' + (i ? 'r' : '') + '">' + h + '</th>'; }).join('') + '</tr></thead><tbody>' + rows.map(function (r) { return '<tr>' + r.map(function (v, i) { return '<td class="' + (i ? 'r nowrap' : '') + '">' + e(v) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>'; }
+var AB_P = '#0D0788', AB_R = '#D30F26', AB_O = '#F29E0C', AB_G = '#2E8B57';
+function abLabels(money) { return { id: 'vl', afterDatasetsDraw: function (ch) { var x = ch.ctx; x.save(); x.font = '600 11px "Plus Jakarta Sans", Arial'; x.fillStyle = '#262626'; x.textBaseline = 'middle'; ch.getDatasetMeta(0).data.forEach(function (bar, i) { var v = ch.data.datasets[0].data[i]; if (!v) return; var t = money ? peso(v, 0) : String(v); if (ch.options.indexAxis === 'y') { x.textAlign = 'left'; x.fillText(t, bar.x + 6, bar.y); } else { x.textAlign = 'center'; x.fillText(t, bar.x, bar.y - 9); } }); x.restore(); } }; }
+function abBar(id, labels, data, color, money) {
+  var c = $('#' + id); if (!c || typeof Chart === 'undefined') return;
+  AB.charts[id] = new Chart(c, { type: 'bar', data: { labels: labels, datasets: [{ data: data, backgroundColor: color, borderRadius: 4, borderSkipped: 'start', barPercentage: .7, categoryPercentage: .85 }] },
+    options: { indexAxis: 'y', maintainAspectRatio: false, animation: false, layout: { padding: { right: money ? 64 : 24 } }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: function (t) { return money ? peso(t.raw) : t.raw + ' concerns'; } } } },
+      scales: { x: { grid: { color: '#EEEDF6' }, ticks: { color: '#595959', callback: function (v) { return money ? '₱' + (v >= 1e3 ? v / 1e3 + 'k' : v) : v; } }, border: { display: false } }, y: { grid: { display: false }, ticks: { color: '#262626', font: { weight: '600' }, callback: function (v) { var l = String(this.getLabelForValue(v)); return this.chart.width < 440 && l.length > 15 ? l.slice(0, 14) + '…' : l; } } } } },
+    plugins: [abLabels(money)] });
+}
+function abKillCharts() { Object.keys(AB.charts).forEach(function (k) { try { AB.charts[k].destroy(); } catch (x) {} }); AB.charts = {}; }
+async function abJpg(st) { var A = AB.A, s = A.stations.filter(function (x) { return x.station === st; })[0]; if (!s) return null; await abHeavy(); return { s: s, url: await JPG.render(s, A, abMeta(), abUser()) }; }
+async function abPreview(st) {
+  var got = null; await run('Making the JPG…', async function () { got = await abJpg(st); }); if (!got) return;
+  var d = modal(got.s.station, '<div class="pv-img"><img src="' + got.url + '" alt="Add-back notice for ' + e(got.s.station) + '"></div><div class="pv-acts"><button class="btn red" type="button" id="abdl">⬇ Download JPG</button><button class="btn" type="button" id="abcp">Copy image</button></div>');
+  d.classList.add('wide');
+  $('#abdl', d).onclick = function () { ANNEX.saveBlob(JPG.dataUrlToBlob(got.url), JPG.fileName(got.s, AB.A)); };
+  $('#abcp', d).onclick = async function () { try { var im = new Image(); im.src = got.url; await im.decode(); var cv = document.createElement('canvas'); cv.width = im.width; cv.height = im.height; cv.getContext('2d').drawImage(im, 0, 0); var bl = await new Promise(function (ok) { cv.toBlob(ok, 'image/png'); }); await navigator.clipboard.write([new ClipboardItem({ 'image/png': bl })]); toast('✓ Copied. Paste it in Viber or the GC.'); } catch (x) { toast('Copying is blocked here. Use Download JPG instead.', true); } };
+}
+async function abZip(only, pdf) {   // every station notice: ZIP of JPGs, or one PDF
+  var list = AB.A.stations.filter(function (s) { return s.valid > 0 && (!only || only.indexOf(s.station) >= 0); });
+  if (!list.length) return toast('No station has a validated add-back.', true);
+  await abGuard('Making the station notices…', async function () {
+    var zip = new JSZip(), meta = abMeta(), doc = pdf ? XL.pdfDoc(false) : null;
+    for (var i = 0; i < list.length; i++) {
+      busy(true, 'Making ' + (i + 1) + ' / ' + list.length + ' — ' + list[i].station, (i + 1) / list.length);
+      var url = await JPG.render(list[i], AB.A, meta, abUser());
+      if (doc) { var im = new Image(); im.src = url; await im.decode(); var cv = document.createElement('canvas'); cv.width = im.width; cv.height = im.height; cv.getContext('2d').drawImage(im, 0, 0); XL.addCanvas(doc, cv, i === 0); }
+      else zip.file(JPG.fileName(list[i], AB.A), url.split(',')[1], { base64: true });
+    }
+    busy(true, doc ? 'Saving…' : 'Zipping…');
+    if (doc) ANNEX.saveBlob(doc.output('blob'), 'Station Add-back Notices - ' + AB.A.cut.code + '.pdf');
+    else ANNEX.saveBlob(await zip.generateAsync({ type: 'blob' }), 'Station Add-back JPGs - ' + AB.A.cut.code + '.zip');
+    toast('✓ ' + list.length + ' station notices ready.');
+  });
+}
+function abPPT() { return abGuard('Building the PPT…', function () { return REPORT.build(AB.A, abMeta(), abUser()); }); }
+function abDoc() { return abGuard('Building the Annex…', function () { return ANNEX.build(AB.A, abMeta(), abUser()); }); }
+function abXls() { return abGuard('Making the Excel report…', function () { return XL.addbackReport(AB.A, abMeta(), abUser()); }); }
+
+var AB_TABS = [['dash', 'Dashboard'], ['jpg', 'Station Notices'], ['list', 'Concerns List'], ['reports', 'Reports'], ['import', '+ Import HR add-back']];
+PAGES.addback = async function () {
+  var q = S.q, tab = AB_TABS.some(function (t) { return t[0] === q.tab; }) ? q.tab : 'dash';
+  abKillCharts();
+  try { await run('Opening the Add-back Report…', async function () { await abBase(); await abComps(); await abCuts(true); }); } catch (er) { return page('Add-back Report', 'Payroll Support · Add-back', '<div class="empty">Could not open the Add-back Report. Check your internet connection and reload.</div>'); }
+  var cuts = AB.cuts, id = q.c || (AB.cur && AB.cur.row.id) || (function () { try { return sessionStorage.getItem('ab_cut'); } catch (x) { return null; } })();
+  if (!cuts.some(function (c) { return c.id === id; })) id = cuts[0] && cuts[0].id;
+  if (tab !== 'import' && !id) tab = 'import';
+  if (id && tab !== 'import' && (!AB.cur || AB.cur.row.id !== id || q.r)) await run('Reading the cut-off…', function () { return abOpen(id); });
+  var A = AB.A, b = AB.cur && AB.cur.batch;
+  var bar = cuts.length ? '<div class="card abbar"><div class="abb-sel"><label class="small muted" for="abcut">Add-back data</label><select class="inp" id="abcut">' + cuts.map(function (c) { return '<option value="' + e(c.id) + '"' + (c.id === id ? ' selected' : '') + '>' + e(c.tab) + (c.start ? ' · concerns ' + e(ENG.cutoffShort(D(abSun(c.start)), D(addDays(abSun(c.start), 6)))) : '') + '</option>'; }).join('') + '</select></div>' +
+    (A ? '<div class="abb-ci"><small>Payroll concerns for</small><b>' + e(A.cut.long) + '</b></div><div class="abb-ci ' + (A.reflect ? 'refl' : 'miss') + '"><small>Add-back to be reflected</small><b>' + e(A.reflect ? A.reflect.long : 'Not set — click Edit cut-offs') + '</b></div><div class="abb-act"><button class="btn sm" type="button" id="abedit">Edit cut-offs</button><button class="btn sm ghost danger" type="button" id="abdel">Delete</button></div>' : '') + '</div>' : '';
+  var h = bar + '<div class="segtabs abtabs">' + AB_TABS.map(function (t) { return '<a href="#/addback' + qs({ tab: t[0], c: id || '' }) + '" class="' + (t[0] === tab ? 'on' : '') + '">' + e(t[1]) + '</a>'; }).join('') + '</div><div id="abpg"></div>';
+  var pg = await page('Add-back Report', 'Payroll Support · Add-back', h), box = $('#abpg', pg);
+  var sel = $('#abcut', pg); if (sel) sel.onchange = function () { go('addback', { tab: tab === 'import' ? 'dash' : tab, c: sel.value }); };
+  var ed = $('#abedit', pg); if (ed) ed.onclick = abEditCut;
+  var dl = $('#abdel', pg); if (dl) dl.onclick = async function () {
+    if (!confirm('Delete the add-back data “' + AB.cur.row.tab + '” (' + (AB.cur.row.rows_count || 0) + ' rows)? This cannot be undone.')) return;
+    await run('Deleting…', async function () { must(await sb.from('ab_cutoffs').delete().eq('id', AB.cur.row.id)); }); AB.cur = null; AB.A = null; try { sessionStorage.removeItem('ab_cut'); } catch (x) {} flash('Deleted.'); go('addback', {});
+  };
+  ({ dash: abDash, jpg: abNotices, list: abList, reports: abReports, import: abImport })[tab](box);
+};
+function abEditCut() {
+  var b = AB.cur.batch, rs = b.reflectStart || (b.start ? addDays(b.start, 14) : '');
+  var d = modal('Edit cut-offs · ' + b.tab, '<label class="fld"><span>Data name</span><input class="inp" id="eccname" value="' + e(b.tab) + '"></label><label class="fld"><span>Payroll concerns for</span><select class="inp" id="eccs">' + abSundays(b.start) + '</select></label><label class="fld"><span>Add-back to be reflected</span><select class="inp" id="eccr">' + abSundays(rs) + '</select></label><label class="fld"><span>Prepared by (on the reports)</span><input class="inp" id="eccby" value="' + e(b.preparedBy || abUser().name) + '"></label><label class="fld"><span>Position</span><input class="inp" id="eccpos" value="' + e(b.position || abUser().position) + '"></label><div class="row"><button class="btn red" type="button" id="eccgo">Save</button></div>');
+  $('#eccgo', d).onclick = async function () {
+    var nm = $('#eccname', d).value.trim(); if (!nm) return toast('Type a name for the data.', true);
+    await run('Saving…', function () { return abSave({ tab: nm, start: $('#eccs', d).value, reflect_start: $('#eccr', d).value, prepared_by: $('#eccby', d).value.trim(), position: $('#eccpos', d).value.trim(), report_date: AB.cur.row.report_date || iso(new Date()) }); });
+    d.close(); flash('Saved.'); go('addback', { tab: S.q.tab || 'dash', c: AB.cur.row.id, r: Date.now() });
+  };
+}
+function abNone(box) { box.innerHTML = '<div class="card empty"><b>No add-back data yet</b><p>Import HR’s add-back list for a cut-off to see its dashboard, station notices and reports.</p><a class="btn red" href="#/addback?tab=import">+ Import HR add-back</a></div>'; }
+function abDash(box) {
+  var A = AB.A; if (!A) return abNone(box);
+  var ins = REPORT.insights(A), b = AB.cur.batch, cmp;
+  if (A.last) { var up = A.last.diff >= 0; cmp = '<div class="cmp"><div class="cmp-b"><small>Last cut-off · ' + e(A.last.label) + '</small><b>' + A.last.count + '</b><span>concerns' + (b.lastTab ? ' · “' + e(b.lastTab) + '”' : '') + '</span></div><div class="cmp-arrow">→</div><div class="cmp-b cur"><small>This cut-off · ' + e(A.cut.short) + '</small><b>' + A.total + '</b><span>concerns</span></div><div class="cmp-b diff ' + (up ? 'up' : 'down') + '"><small>Difference</small><b>' + (up ? '+' : '') + A.last.diff + '</b><span>' + (up ? '+' : '') + A.last.pct.toFixed(1) + '% ' + (up ? 'more' : 'fewer') + '</span></div></div><p class="muted small">Detected automatically from the previous add-back data. Used on the PPT’s comparison slide.</p>'; }
+  else cmp = '<p class="muted">No earlier add-back data was found, so there’s nothing to compare yet. It fills in when you import the next cut-off.</p>';
+  box.innerHTML = '<div class="alert info abnote"><b>i</b> <span>' + (A.reflect ? '<b>' + peso(A.amount) + '</b> will be added back and reflected on the payroll for <b>' + e(A.reflect.long) + '</b>.' : '<b>Set “Add-back to be reflected”</b> (Edit cut-offs). It prints on every station JPG.') + '</span></div>' +
+    '<div class="kpis abk">' + abKpi(A.total, 'Payroll concerns raised', A.last ? (A.last.diff >= 0 ? '+' : '') + A.last.diff + ' vs. last cut-off' : 'Cut-off ' + A.cut.short, AB_R) + abKpi(A.validCount, 'Valid (with add-back)', ENG.pct(A.validCount, A.base, 0) + ' of concerns' + (A.complete.length ? ' (excl. Complete Payment)' : '') + (A.pending.length ? ' · ' + A.pending.length + ' for checking' : '')) +
+    abKpi(peso(A.amount), 'Total amount added back', 'Avg ' + peso(A.avg) + ' per valid concern', AB_P) + abKpi(A.complete.length, 'Complete Payment', 'Already paid in full · OK, no add-back', AB_G) + abKpi(A.employees, 'Employees concerned', A.stationCount + ' stations') +
+    abKpi(A.highCount, 'High-severity (₱1,000+)', ENG.pct(A.bySeverity[0].amount, A.amount, 0) + ' of add-back', AB_R) + abKpi(A.lateCount, 'Raised from earlier cut-offs', peso(A.lateAmount) + ' add-back') + abKpi(A.highest ? peso(A.highest.amount) : '—', 'Highest single add-back', A.highest ? e(A.highest.name.split(',')[0] + ' · ' + A.highest.station) : '') + '</div>' +
+    '<div class="card"><h3>Comparative data · last cut-off vs. this cut-off</h3>' + cmp + '</div>' +
+    '<div class="abgrid g2"><div class="card"><h3>Add-back per company</h3><p class="muted small">Amount returned to employees, ₱</p><div class="chart-box"><canvas id="ch-comp"></canvas></div></div><div class="card"><h3>Concerns per description</h3><p class="muted small">Classified by the first issue written</p><div class="chart-box"><canvas id="ch-cat"></canvas></div></div></div>' +
+    '<div class="abgrid g3"><div class="card"><h3>Severity</h3><p class="muted small">High ₱1,000+ · Medium ₱500–999 · Low &lt;₱500</p><div class="chart-box sm"><canvas id="ch-sev"></canvas></div></div><div class="card"><h3>Root cause</h3><p class="muted small">Based on HR remarks</p>' + abTable(['Root cause', 'Count', 'Add-back'], A.byRoot.map(function (t) { return [t.key, t.count, peso(t.amount)]; })) + '<p class="muted small">' + e(ins.causes) + '</p></div><div class="card"><h3>Timeliness</h3><p class="muted small">Cut-off of the concern vs. this cut-off</p>' + abTable(['Timeliness', 'Count', 'Add-back'], A.byTimeliness.map(function (t) { return [t.key, t.count, peso(t.amount)]; })) + '</div></div>' +
+    '<div class="abgrid g32"><div class="card"><h3>Top 5 stations</h3><p class="muted small">' + e(ins.top5) + '</p><div class="tw"><table class="t cards"><thead><tr><th>#</th><th>Station</th><th class="c">Concerns</th><th class="r">Add-back</th><th>Main concern</th><th></th></tr></thead><tbody>' + A.top5.map(function (t, i) { return '<tr><td data-l="#">' + (i + 1) + '</td><td data-l="Station"><b>' + e(t.station) + '</b></td><td class="c" data-l="Concerns">' + t.count + '</td><td class="r nowrap" data-l="Add-back">' + peso(t.amount) + '</td><td data-l="Main concern">' + e(t.main) + '</td><td><button class="btn ghost sm" type="button" data-prev="' + e(t.station) + '">JPG</button></td></tr>'; }).join('') + '</tbody></table></div></div>' +
+    '<div class="card"><h3>Generate</h3><p class="muted small">Everything uses “' + e(b.tab) + '”.</p><div class="abgen"><button class="btn red" type="button" id="d-zip">⬇ All station JPGs (ZIP)</button><button class="btn" type="button" id="d-ppt">⬇ PPT report</button><button class="btn ghost" type="button" id="d-xls">⬇ Excel report (with graphs)</button><button class="btn ghost" type="button" id="d-doc">⬇ Annex (Word)</button></div>' + (A.excluded && A.excluded.length ? '<p class="muted small">' + A.excluded.length + ' negative-amount row(s) left out (overpayment adjustments).</p>' : '') + '</div></div>';
+  var co = A.byCompany.filter(function (t) { return t.count; }).sort(function (x, y) { return y.amount - x.amount; });
+  abBar('ch-comp', co.map(function (t) { return t.abbr; }), co.map(function (t) { return t.amount; }), AB_P, true);
+  abBar('ch-cat', A.byCategory.map(function (t) { return ENG.CAT_SHORT[t.key] || t.key; }), A.byCategory.map(function (t) { return t.count; }), AB_P, false);
+  if (typeof Chart !== 'undefined' && $('#ch-sev')) AB.charts.sev = new Chart($('#ch-sev'), { type: 'bar', data: { labels: ['High', 'Medium', 'Low'], datasets: [{ data: A.bySeverity.map(function (t) { return t.count; }), backgroundColor: [AB_R, AB_O, AB_G], borderRadius: 4, barPercentage: .6 }] },
+    options: { maintainAspectRatio: false, animation: false, layout: { padding: { top: 18 } }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: function (t) { return t.raw + ' concerns · ' + peso(A.bySeverity[t.dataIndex].amount); } } } }, scales: { y: { grid: { color: '#EEEDF6' }, border: { display: false }, ticks: { color: '#595959' } }, x: { grid: { display: false }, ticks: { color: '#262626', font: { weight: '600' } } } } }, plugins: [abLabels(false)] });
+  $$('[data-prev]', box).forEach(function (x) { x.onclick = function () { abPreview(x.dataset.prev); }; });
+  $('#d-zip', box).onclick = function () { abZip(); }; $('#d-ppt', box).onclick = abPPT; $('#d-xls', box).onclick = abXls; $('#d-doc', box).onclick = abDoc;
+}
+function abNotices(box) {
+  var A = AB.A; if (!A) return abNone(box);
+  var b = AB.cur.batch, comps = AB.comps;
+  box.innerHTML = '<div class="card"><h3>Note printed on every station JPG</h3><p class="muted small">{reflect} becomes “' + e(A.reflect ? A.reflect.long : 'not set') + '”. You can also use {cutoff}, {station}, {count} and {amount}.</p><textarea class="inp" id="st-notice" rows="3">' + e(b.notice || JPG.DEFAULT_NOTICE) + '</textarea><div class="row"><button class="btn sm" type="button" id="st-save">Save note</button><button class="btn ghost sm" type="button" id="st-reset">Use default wording</button></div></div>' +
+    '<div class="card"><div class="filters abf"><input class="inp" id="st-q" type="search" placeholder="Search station or employee…"><select class="inp" id="st-co"><option value="">All companies</option>' + comps.map(function (c) { return '<option value="' + e(c.code) + '">' + e(c.code + ' · ' + c.abbr) + '</option>'; }).join('') + '</select></div>' +
+    '<div class="row abacts"><button class="btn ghost sm" type="button" id="st-sel">⬇ Selected (ZIP)</button><button class="btn ghost sm" type="button" id="st-pdf">⬇ All notices in one PDF</button><button class="btn red sm" type="button" id="st-all">⬇ All JPGs (ZIP)</button>' + XL.btns('st-x', 'Station list:') + '</div>' +
+    '<div class="tw"><table class="t cards"><thead><tr><th><input type="checkbox" id="st-chk" aria-label="Select all"></th><th>Station</th><th>Company</th><th class="c">Employees</th><th class="c">Concerns</th><th class="r">Add-back</th><th></th></tr></thead><tbody id="st-body"></tbody><tfoot id="st-foot"></tfoot></table></div></div>';
+  function list() { var q = $('#st-q', box).value.toLowerCase(), co = $('#st-co', box).value; return A.stations.filter(function (s) { return (!co || s.code === co) && (!q || s.station.toLowerCase().indexOf(q) >= 0 || s.rows.some(function (r) { return r.name.toLowerCase().indexOf(q) >= 0; })); }).sort(function (x, y) { return x.station.localeCompare(y.station, 'en', { numeric: true }); }); }
+  function tags(rows) { var p = rows.filter(function (r) { return r.status === 'Pending'; }).length, c = rows.filter(function (r) { return r.status === 'Complete'; }).length, d = rows.filter(function (r) { return r.status === 'Deduction'; }).length; return (p ? ' <span class="abtag Pending">' + p + ' no add-back</span>' : '') + (c ? ' <span class="abtag ok">' + c + ' complete</span>' : '') + (d ? ' <span class="abtag ded">' + d + ' deduction</span>' : ''); }
+  function draw() {
+    var L = list();
+    $('#st-body', box).innerHTML = L.map(function (s) { return '<tr><td><input type="checkbox" data-s="' + e(s.station) + '"' + (AB.sel[s.station] ? ' checked' : '') + ' aria-label="Select ' + e(s.station) + '"></td><td data-l="Station"><b>' + e(s.station) + '</b></td><td data-l="Company">' + e(s.code + ' · ' + s.abbr) + '</td><td class="c" data-l="Employees">' + s.employees + '</td><td class="c" data-l="Concerns">' + s.count + tags(s.rows) + '</td><td class="r nowrap" data-l="Add-back"><b>' + peso(s.amount) + '</b></td><td class="nowrap"><button class="btn ghost sm" type="button" data-prev="' + e(s.station) + '">Preview</button> <button class="btn sm" type="button" data-dl="' + e(s.station) + '">JPG</button></td></tr>'; }).join('') || '<tr><td colspan="7" class="empty">No station matches.</td></tr>';
+    var t = L.reduce(function (a, s) { a.e += s.employees; a.c += s.count; a.a += s.amount; return a; }, { e: 0, c: 0, a: 0 });
+    $('#st-foot', box).innerHTML = '<tr><td></td><td>' + L.length + ' stations</td><td></td><td class="c">' + t.e + '</td><td class="c">' + t.c + '</td><td class="r nowrap">' + peso(t.a) + '</td><td></td></tr>';
+    $$('[data-prev]', box).forEach(function (x) { x.onclick = function () { abPreview(x.dataset.prev); }; });
+    $$('[data-dl]', box).forEach(function (x) { x.onclick = function () { abGuard('Making the JPG…', async function () { var g = await abJpg(x.dataset.dl); if (g) ANNEX.saveBlob(JPG.dataUrlToBlob(g.url), JPG.fileName(g.s, AB.A)); }); }; });
+    $$('[data-s]', box).forEach(function (x) { x.onchange = function () { AB.sel[x.dataset.s] = x.checked; }; });
+  }
+  $('#st-q', box).oninput = draw; $('#st-co', box).onchange = draw;
+  $('#st-chk', box).onchange = function () { var on = this.checked; list().forEach(function (s) { AB.sel[s.station] = on; }); draw(); };
+  $('#st-all', box).onclick = function () { abZip(); }; $('#st-pdf', box).onclick = function () { abZip(null, true); };
+  $('#st-sel', box).onclick = function () { var s = Object.keys(AB.sel).filter(function (k) { return AB.sel[k]; }); if (!s.length) return toast('Tick at least one station.', true); abZip(s); };
+  $('#st-reset', box).onclick = function () { $('#st-notice', box).value = JPG.DEFAULT_NOTICE; };
+  $('#st-save', box).onclick = async function () { await run('Saving note…', function () { return abSave({ notice: $('#st-notice', box).value }); }); toast('✓ Note saved.'); };
+  XL.wire('st-x', function (kind) { var L = list(); return XL.section(kind, { title: 'Add-back per Station · ' + A.cut.short, subtitle: 'Payroll Cut-off ' + A.cut.long + (A.reflect ? ' | reflected on ' + A.reflect.long : ''), file: 'Add-back per Station - ' + A.cut.code,
+    cols: [{ h: 'Station', k: 'station', w: 30 }, { h: 'Company', get: function (t) { return t.code + ' · ' + t.abbr; }, w: 14 }, { h: 'Employees', k: 'employees', t: 'n0', a: 'c', w: 10 }, { h: 'Concerns', k: 'count', t: 'n0', a: 'c', w: 10 }, { h: 'Valid', k: 'valid', t: 'n0', a: 'c', w: 8 }, { h: 'Complete Payment', get: function (t) { return t.rows.filter(function (r) { return r.status === 'Complete'; }).length; }, t: 'n0', a: 'c', w: 12 }, { h: 'Add-back', k: 'amount', t: 'peso', a: 'r', w: 15 }, { h: 'Main concern', k: 'main', w: 34 }],
+    rows: L, total: { station: L.length + ' stations', code: '', abbr: '', employees: L.reduce(function (a, s) { return a + s.employees; }, 0), count: L.reduce(function (a, s) { return a + s.count; }, 0), valid: L.reduce(function (a, s) { return a + s.valid; }, 0), rows: [], amount: L.reduce(function (a, s) { return a + s.amount; }, 0), main: '' } }); });
+  draw();
+}
+function abList(box) {
+  var A = AB.A; if (!A) return abNone(box);
+  function opts(a) { return a.map(function (x) { return '<option>' + e(x) + '</option>'; }).join(''); }
+  box.innerHTML = '<div class="card"><div class="filters abf"><input class="inp" id="cq" type="search" placeholder="Search employee, station, description…"><select class="inp" id="cc"><option value="">All companies</option>' + AB.comps.map(function (c) { return '<option value="' + e(c.code) + '">' + e(c.code + ' · ' + c.abbr) + '</option>'; }).join('') + '</select><select class="inp" id="ck"><option value="">All descriptions</option>' + opts(ENG.CATEGORIES) + '</select><select class="inp" id="cs"><option value="">All status</option>' + opts(ENG.SEVERITIES) + '<option value="Pending">No add-back</option><option value="Complete">Complete Payment</option></select><select class="inp" id="ct"><option value="">All timeliness</option>' + opts(ENG.TIMELINESS) + '</select></div><div class="row abacts">' + XL.btns('c-x', 'Shown list:') + '</div>' +
+    '<div class="tw abtall"><table class="t cards"><thead><tr><th>No.</th><th>Company</th><th>Employee</th><th>Station</th><th>Date(s)</th><th>Description of concern</th><th>Cut-off</th><th class="r">Add-back</th><th>Status</th></tr></thead><tbody id="cb"></tbody><tfoot id="cf"></tfoot></table></div></div>';
+  var shown = [];
+  function status(t) { return t.status === 'Valid' ? '<span class="abtag ' + e(t.severity) + '">' + e(t.severity) + '</span>' : t.status === 'Complete' ? '<span class="abtag ok">Complete Payment</span>' : '<span class="abtag Pending">No add-back</span>' + (t.noAddWhy ? '<div class="small muted">HR: ' + e(t.noAddWhy) + '</div>' : ''); }
+  function draw() {
+    var q = $('#cq', box).value.toLowerCase(), co = $('#cc', box).value, k = $('#ck', box).value, st = $('#cs', box).value, tl = $('#ct', box).value;
+    shown = A.sorted.filter(function (t) { return !(co && t.code !== co || k && t.category !== k || st && ((st === 'Pending' || st === 'Complete') ? t.status !== st : t.status !== 'Valid' || t.severity !== st) || tl && t.timeliness !== tl || q && (t.name + ' ' + t.station + ' ' + t.desc).toLowerCase().indexOf(q) < 0); });
+    $('#cb', box).innerHTML = shown.map(function (t, i) { return '<tr><td data-l="No.">' + (i + 1) + '</td><td class="nowrap" data-l="Company">' + e(t.code + ' – ' + t.abbr) + '</td><td data-l="Employee"><b>' + e(t.name) + '</b></td><td data-l="Station">' + e(t.station) + '</td><td class="ml" data-l="Date(s)">' + e(t.dates) + '</td><td class="ml" data-l="Description">' + e(t.desc) + '</td><td class="nowrap" data-l="Cut-off">' + e(t.cutoff) + (t.late ? '<br><span class="abtag late">' + e(t.late) + ' late</span>' : '') + '</td><td class="r nowrap" data-l="Add-back"><b>' + (t.status === 'Valid' ? peso(t.amount) : '—') + '</b></td><td data-l="Status">' + status(t) + '</td></tr>'; }).join('') || '<tr><td colspan="9" class="empty">No concern matches.</td></tr>';
+    $('#cf', box).innerHTML = '<tr><td colspan="7">' + shown.length + ' concerns</td><td class="r nowrap">' + peso(shown.reduce(function (a, t) { return a + (t.status === 'Valid' ? t.amount : 0); }, 0)) + '</td><td></td></tr>';
+  }
+  ['cq', 'cc', 'ck', 'cs', 'ct'].forEach(function (k) { var x = $('#' + k, box); x.oninput = draw; x.onchange = draw; });
+  draw();
+  XL.wire('c-x', function (kind) { return XL.section(kind, { title: 'Payroll Concerns List · ' + A.cut.short, subtitle: 'CAPAREL | Payroll Cut-off ' + A.cut.long + ' | ' + shown.length + ' concerns shown', file: 'Concerns List - ' + A.cut.code, cols: XL.concernCols(), rows: shown, perPage: 25,
+    total: { code: '', abbr: '', name: 'Total', station: '', dates: '', desc: shown.length + ' concerns', cutoff: '', remarks: '', status: 'Valid', amount: shown.reduce(function (a, t) { return a + (t.status === 'Valid' ? t.amount : 0); }, 0), severity: '', timeliness: '' },
+    rowStyle: function (t) { return t.status === 'Complete' ? { fill: XL.GRN } : t.status === 'Pending' ? { fill: XL.YEL } : null; } }); });
+}
+function abReports(box) {
+  var A = AB.A; if (!A) return abNone(box);
+  var b = AB.cur.batch, ch = REPORT.parseList(b.challenges, REPORT.defaultChallenges(A)), ac = REPORT.parseList(b.actions, REPORT.defaultActions()), ST = ['Development ongoing', 'In practice', 'Planned', 'Done'];
+  box.innerHTML = '<div class="abgrid g2"><div class="card abrep"><div class="ri ppt">PPT</div><div><h3>Weekly PPT report</h3><p class="muted">12 slides in the Stations Department template, including the comparison slide' + (A.last ? ' (' + A.last.count + ' → ' + A.total + ', detected)' : '') + '.</p><button class="btn" type="button" id="r-ppt">⬇ Download .pptx</button></div></div>' +
+    '<div class="card abrep"><div class="ri doc">DOC</div><div><h3>Annex (Word)</h3><p class="muted">Annex A–G: methodology, summary tables, per company, full list, earlier cut-offs, validated pending, per-station add-back.</p><button class="btn" type="button" id="r-doc">⬇ Download .docx</button></div></div>' +
+    '<div class="card abrep"><div class="ri xls">XLS</div><div><h3>Excel report</h3><p class="muted">Summary with graphs, per company, description &amp; cause, severity &amp; timeliness, per station, earlier cut-offs and the full concerns list.</p><button class="btn" type="button" id="r-xls">⬇ Download .xlsx</button></div></div>' +
+    '<div class="card abrep"><div class="ri jpg">JPG</div><div><h3>Station notices</h3><p class="muted">' + A.stations.filter(function (s) { return s.valid; }).length + ' stations with validated add-back, one JPG each, zipped.</p><button class="btn red" type="button" id="r-zip">⬇ Download ZIP</button></div></div></div>' +
+    '<div class="card"><h3>Slide 10 · Challenges</h3><p class="muted small">Filled in with this cut-off’s numbers. Edit if needed, then save.</p><div class="tw"><table class="t abedit"><thead><tr><th style="width:26%">Challenge</th><th>What we observed</th><th style="width:28%">Action</th><th></th></tr></thead><tbody id="ch-b"></tbody></table></div><div class="row"><button class="btn ghost sm" type="button" id="ch-add">+ Add row</button><button class="btn ghost sm" type="button" id="ch-auto">Reset to automatic</button></div></div>' +
+    '<div class="card"><h3>Slide 11 · Action plan</h3><p class="muted small">The status shows as a colored pill on the slide.</p><div class="tw"><table class="t abedit"><thead><tr><th style="width:26%">Action</th><th>Description</th><th style="width:18%">Status</th><th></th></tr></thead><tbody id="ac-b"></tbody></table></div><div class="row"><button class="btn ghost sm" type="button" id="ac-add">+ Add row</button><button class="btn ghost sm" type="button" id="ac-auto">Reset to default</button><button class="btn red" type="button" id="rp-save">Save challenges &amp; action plan</button></div></div>';
+  function dc() { $('#ch-b', box).innerHTML = ch.map(function (r, i) { return '<tr><td><textarea class="inp" data-i="' + i + '" data-k="c">' + e(r.c) + '</textarea></td><td><textarea class="inp" data-i="' + i + '" data-k="o">' + e(r.o) + '</textarea></td><td><textarea class="inp" data-i="' + i + '" data-k="a">' + e(r.a) + '</textarea></td><td><button class="btn ghost sm" type="button" data-del="' + i + '" aria-label="Delete row">✕</button></td></tr>'; }).join('');
+    $$('#ch-b textarea', box).forEach(function (x) { x.oninput = function () { ch[+x.dataset.i][x.dataset.k] = x.value; }; }); $$('#ch-b [data-del]', box).forEach(function (x) { x.onclick = function () { ch.splice(+x.dataset.del, 1); dc(); }; }); }
+  function da() { $('#ac-b', box).innerHTML = ac.map(function (r, i) { return '<tr><td><textarea class="inp" data-i="' + i + '" data-k="t">' + e(r.t) + '</textarea></td><td><textarea class="inp" data-i="' + i + '" data-k="d">' + e(r.d) + '</textarea></td><td><select class="inp" data-i="' + i + '" data-k="s">' + ST.concat(ST.indexOf(r.s) < 0 && r.s ? [r.s] : []).map(function (s) { return '<option' + (s === r.s ? ' selected' : '') + '>' + e(s) + '</option>'; }).join('') + '</select></td><td><button class="btn ghost sm" type="button" data-del="' + i + '" aria-label="Delete row">✕</button></td></tr>'; }).join('');
+    $$('#ac-b textarea, #ac-b select', box).forEach(function (x) { x.oninput = x.onchange = function () { ac[+x.dataset.i][x.dataset.k] = x.value; }; }); $$('#ac-b [data-del]', box).forEach(function (x) { x.onclick = function () { ac.splice(+x.dataset.del, 1); da(); }; }); }
+  dc(); da();
+  $('#ch-add', box).onclick = function () { ch.push({ c: '', o: '', a: '' }); dc(); }; $('#ac-add', box).onclick = function () { ac.push({ t: '', d: '', s: 'Planned' }); da(); };
+  $('#ch-auto', box).onclick = function () { ch = REPORT.defaultChallenges(A); dc(); }; $('#ac-auto', box).onclick = function () { ac = REPORT.defaultActions(); da(); };
+  $('#rp-save', box).onclick = async function () { await run('Saving…', function () { return abSave({ challenges: JSON.stringify(ch), actions: JSON.stringify(ac) }); }); toast('✓ Saved.'); };
+  $('#r-ppt', box).onclick = function () { AB.cur.batch.challenges = JSON.stringify(ch); AB.cur.batch.actions = JSON.stringify(ac); abPPT(); };
+  $('#r-doc', box).onclick = abDoc; $('#r-xls', box).onclick = abXls; $('#r-zip', box).onclick = function () { abZip(); };
+}
+function abImport(box) {
+  var now = new Date(), st = { rows: null, canon: null, f: '', reflTouched: false }, start0 = addDays(abSun(iso(now)), -7);
+  box.innerHTML = '<div class="card"><h3>1 · Paste or upload HR’s add-back data</h3><p class="muted">Copy the rows from HR’s Excel (with or without the header, any column order) and paste them here, or upload the file (every sheet is read). A row with no amount means <b>no add-back</b>; HR’s remarks show why.</p><textarea class="inp abpaste" id="im-text" placeholder="Click here and press Ctrl+V"></textarea><label class="drop" id="imdrop"><input type="file" id="im-file" accept=".xlsx,.xls,.csv"><span class="di">⬆</span><b>Upload HR’s Excel file</b><small>or drop it here</small></label><div id="im-sum"></div></div>' +
+    '<div class="card"><h3>2 · Name it and pick the cut-offs</h3><div class="abform"><label class="fld"><span>Data name</span><input class="inp" id="im-tab" value="' + e(ENG.MON[now.getMonth()] + ' ' + now.getDate()) + '"><small class="muted" id="im-tabhint">New add-back data.</small></label><label class="fld"><span>Payroll concerns for</span><select class="inp" id="im-start">' + abSundays(start0) + '</select><small class="muted" id="im-starthint">Sunday to Saturday.</small></label><label class="fld"><span>Add-back to be reflected</span><select class="inp" id="im-refl">' + abSundays(addDays(start0, 14)) + '</select><small class="muted">The payroll cut-off where employees will see the add-back.</small></label></div><div id="im-exists" class="alert warn hidden"></div></div>' +
+    '<div class="card"><h3>3 · Import</h3><p class="muted" id="im-ready">Paste the rows first.</p><button class="btn red" type="button" id="im-go" disabled>Import &amp; open dashboard →</button></div>';
+  function exists() { var n = $('#im-tab', box).value.trim(), x = (AB.cuts || []).filter(function (c) { return c.tab === n; })[0], ex = $('#im-exists', box);
+    $('#im-tabhint', box).textContent = x ? 'This name already has data.' : 'New add-back data.'; ex.classList.toggle('hidden', !x);
+    if (x) ex.innerHTML = '<b>“' + e(n) + '” already has ' + (x.rows_count || 0) + ' rows.</b> What should happen?<label class="small"><input type="radio" name="im-mode" value="replace" checked> Replace its rows with these</label><label class="small"><input type="radio" name="im-mode" value="append"> Add these below its rows</label>'; return x; }
+  function show(parts, src) {
+    var rows = [], skipped = [], errs = [];
+    parts.forEach(function (p) { if (p.n.error) errs.push((p.label ? p.label + ': ' : '') + p.n.error); else { rows = rows.concat(p.n.rows, p.n.excluded); p.n.skipped.forEach(function (s) { skipped.push({ where: p.label, row: s.row, why: s.why, text: s.text }); }); } });
+    st.rows = rows; st.canon = rows.length ? ENG.canonical(rows) : null; st.parts = parts;
+    var sum = $('#im-sum', box), go = $('#im-go', box);
+    if (!rows.length) { sum.innerHTML = '<p class="alert bad">' + (errs.length ? errs.map(e).join('<br>') : 'No concern rows were found.') + '</p>'; go.disabled = true; $('#im-ready', box).textContent = 'Nothing to import yet.'; return; }
+    var V = rows.filter(function (r) { return r.status === 'Valid'; }), P = rows.filter(function (r) { return r.status === 'Pending'; }), C = rows.filter(function (r) { return r.status === 'Complete'; }), X = rows.filter(function (r) { return r.status === 'Excluded' || r.status === 'Deduction'; }), amt = V.reduce(function (a, r) { return a + r.amount; }, 0), nc = rows.reduce(function (a, r) { return a + (r.concerns || 1); }, 0), sts = {};
+    rows.forEach(function (r) { sts[r.station] = 1; });
+    var cnt = {}, best = null, bn = 0; rows.forEach(function (r) { if (r.cutoff) { cnt[r.cutoff] = (cnt[r.cutoff] || 0) + 1; if (cnt[r.cutoff] > bn) { bn = cnt[r.cutoff]; best = r.cutoff; } } });
+    var pc = best && ENG.parseCode(best, new Date()); if (pc) { var s0 = abSun(iso(pc.start)); $('#im-start', box).innerHTML = abSundays(s0); if (!st.reflTouched) $('#im-refl', box).innerHTML = abSundays(addDays(s0, 14)); $('#im-starthint', box).innerHTML = '<span class="ok-t">✓ Detected from the “Payroll Cut-Off” column.</span>'; }
+    var F = rows.filter(function (r) { return !st.f || r.status === st.f; });
+    sum.innerHTML = '<div class="alert ok">✅ <b>All ' + rows.length + ' row' + (rows.length === 1 ? '' : 's') + ' read</b> · ' + nc + ' concern' + (nc === 1 ? '' : 's') + ' (each date line counts)' + (parts.length > 1 ? ' · from ' + parts.filter(function (p) { return p.n.read; }).map(function (p) { return e(p.label) + ' (' + p.n.read + ')'; }).join(', ') : '') + '</div>' +
+      '<div class="kpis k5">' + abKpi(V.length, 'with add-back') + abKpi(peso(amt), 'total add-back', '', AB_P) + abKpi(P.length, 'no add-back (no amount)', '', AB_O) + abKpi(C.length, 'complete payment', '', AB_G) + abKpi(Object.keys(sts).length, 'stations') + '</div>' +
+      (skipped.length ? '<details class="small"><summary>' + skipped.length + ' row(s) not concerns, left out — see why</summary><ul>' + skipped.map(function (s) { return '<li>' + (s.where ? e(s.where) + ' · ' : '') + 'row ' + s.row + ': <b>' + e(s.why) + '</b> — ' + e(String(s.text).slice(0, 90)) + '</li>'; }).join('') + '</ul></details>' : '') +
+      '<div class="segtabs" id="im-f">' + [['', 'All ' + rows.length], ['Valid', 'With add-back ' + V.length], ['Pending', 'No add-back ' + P.length], ['Complete', 'Complete ' + C.length]].concat(X.length ? [['Deduction', 'Deduction ' + X.length]] : []).map(function (t) { return '<a href="javascript:void 0" data-imf="' + t[0] + '" class="' + (st.f === t[0] ? 'on' : '') + '">' + t[1] + '</a>'; }).join('') + '</div>' +
+      '<div class="tw abtall"><table class="t cards"><thead><tr><th>#</th><th>Employee</th><th>Station</th><th>Date(s)</th><th>Description</th><th>Cut-off</th><th>HR Remarks</th><th class="r">Add-back</th></tr></thead><tbody>' + F.map(function (r) { var na = r.status === 'Pending'; return '<tr class="' + (na ? 'noab-r' : '') + '"><td data-l="#">' + (rows.indexOf(r) + 1) + '</td><td data-l="Employee"><b>' + e(r.name) + '</b></td><td data-l="Station">' + e(r.station) + '</td><td class="ml nowrap" data-l="Date(s)">' + e(r.dates) + '</td><td class="ml" data-l="Description">' + e(r.desc) + '</td><td class="nowrap" data-l="Cut-off">' + e(String(r.cutoff || '').replace(/\n/g, ' ')) + '</td><td class="ml" data-l="HR Remarks">' + (na ? '<b>No add-back:</b> ' + e(r.noAddWhy) : e(r.remarks)) + '</td><td class="r nowrap" data-l="Add-back">' + (r.status === 'Valid' ? '<b>' + peso(r.amount) + '</b>' : r.status === 'Complete' ? '<span class="abtag ok">Complete Payment</span>' : r.status === 'Deduction' || r.status === 'Excluded' ? '<span class="abtag ded">' + peso(r.amount) + ' · deduction</span>' : '<span class="abtag Pending">No add-back</span>') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+    $$('[data-imf]', sum).forEach(function (x) { x.onclick = function () { st.f = x.dataset.imf; show(parts, src); }; });
+    go.disabled = false; $('#im-ready', box).textContent = 'Ready: ' + rows.length + ' rows (' + nc + ' concerns) · ' + V.length + ' with add-back ' + peso(amt) + ' · ' + P.length + ' no add-back.';
+  }
+  $('#im-refl', box).onchange = function () { st.reflTouched = true; };
+  $('#im-start', box).onchange = function () { if (!st.reflTouched) $('#im-refl', box).innerHTML = abSundays(addDays(this.value, 14)); $('#im-starthint', box).textContent = 'Sunday to Saturday.'; };
+  $('#im-tab', box).oninput = exists; exists();
+  $('#im-text', box).oninput = function () { var v = abTSV(this.value); if (!v.length) { $('#im-sum', box).innerHTML = ''; $('#im-go', box).disabled = true; st.canon = null; return; } st.f = ''; show([{ label: '', n: ENG.normalize(v, AB.comps) }], 'paste'); };
+  async function readFile(file) {
+    await run('Reading ' + file.name + '…', async function () {
+      await needXLSX(); var wb = XLSX.read(new Uint8Array(await file.arrayBuffer()), { type: 'array', cellDates: true }), parts = [];
+      wb.SheetNames.forEach(function (sn) { var v = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: '' }); if (!v.some(function (r) { return r.some(function (c) { return String(c === null || c === undefined ? '' : c).trim(); }); })) return; var n = ENG.normalize(v, AB.comps); if (n.read || !n.error) parts.push({ label: sn, n: n }); });
+      if (!parts.length) throw new Error('No sheet with employee names was found in ' + file.name + '.');
+      $('#im-text', box).value = ''; st.f = ''; show(parts, 'file'); toast('Read ' + file.name + ': ' + st.rows.length + ' rows.');
+    });
+  }
+  var f = $('#im-file', box), drop = $('#imdrop', box);
+  f.onchange = function () { if (f.files[0]) readFile(f.files[0]); };
+  ['dragover', 'dragenter'].forEach(function (t) { drop.addEventListener(t, function (ev) { ev.preventDefault(); drop.classList.add('over'); }); });
+  ['dragleave', 'drop'].forEach(function (t) { drop.addEventListener(t, function (ev) { ev.preventDefault(); drop.classList.remove('over'); if (t === 'drop' && ev.dataTransfer.files[0]) readFile(ev.dataTransfer.files[0]); }); });
+  $('#im-go', box).onclick = async function () {
+    var name = $('#im-tab', box).value.trim(); if (!name) return toast('Type a name for the data.', true);
+    if (!st.canon) return;
+    var x = exists(), mode = x ? (($('input[name=im-mode]:checked', box) || {}).value || 'replace') : 'new', id = null;
+    var startS = $('#im-start', box).value, reflS = $('#im-refl', box).value;
+    await run('Saving the add-back data…', async function () {
+      var vals = st.canon;
+      if (x && mode === 'append') { var old = (must(await sb.from('ab_cutoffs').select('vals').eq('id', x.id)) || [])[0]; var ov = (old && old.vals) || []; vals = ov.length ? ov.concat(vals.slice(1)) : vals; }
+      var rec = { tab: name, start: startS, reflect_start: reflS, report_date: iso(new Date()), vals: vals, rows_count: Math.max(0, vals.length - 1), updated_at: new Date().toISOString(), updated_by: S.me.id };
+      if (x) { must(await sb.from('ab_cutoffs').update(rec).eq('id', x.id)); id = x.id; }
+      else { rec.prepared_by = abUser().name; rec.position = abUser().position; id = (must(await sb.from('ab_cutoffs').insert(rec).select('id')) || [])[0].id; }
+    });
+    AB.cur = null; flash('✓ ' + (st.canon.length - 1) + ' rows imported to “' + e(name) + '”.'); go('addback', { tab: 'dash', c: id });
+  };
+  setTimeout(function () { var t = $('#im-text', box); if (t && matchMedia('(hover: hover)').matches) t.focus(); }, 60);
+}
+
+/* ---------- Uploadtrix: which stations confirmed their attendance (DONE / MANUAL) per cut-off ---------- */
+var UPX_ST = { DONE: 'DONE · Uploadtrix', MANUAL: 'MANUAL', '': 'Not yet confirmed' };
+function upxRow(r) { return { no: r.no, station: r.station, company: r.company, status: r.status || '', remarks: r.remarks || '', by: r.by_name || '', at: r.at ? dtime(r.at) : '' }; }
+PAGES.upx = async function () {
+  try { await run('Opening Uploadtrix…', function () { return abBase(); }); } catch (er) { return page('Uploadtrix', 'Payroll Support · Attendance per cut-off', '<div class="empty">Could not open Uploadtrix. Check your internet connection and reload.</div>'); }
+  var cuts = must(await sb.from('upx_cutoffs').select('*').order('start', { ascending: false })) || [], q = S.q;
+  if (!cuts.length) { var pg0 = await page('Uploadtrix', 'Payroll Support · Attendance per cut-off', '<div class="card empty"><b>No Uploadtrix cut-off yet</b><p>Create a cut-off to track which stations already confirmed their attendance: <b>DONE</b> (through Uploadtrix) or <b>MANUAL</b>. The report of confirmed and not-yet-confirmed stations comes as JPG, PDF or Excel.</p><button class="btn red" type="button" id="ux-new">＋ New cut-off</button></div>'); $('#ux-new', pg0).onclick = function () { upxNew(cuts); }; return; }
+  var id = q.c || (function () { try { return sessionStorage.getItem('upx_cut'); } catch (x) { return null; } })(); if (!cuts.some(function (c) { return c.id === id; })) id = cuts[0].id;
+  try { sessionStorage.setItem('upx_cut', id); } catch (x) {}
+  var cut = cuts.filter(function (c) { return c.id === id; })[0], label = ENG.cutoffLong(D(cut.start), D(cut.end_date));
+  var rows = (must(await sb.from('upx_rows').select('*').eq('cutoff_id', id)) || []).map(upxRow).sort(function (a, b) { return (+a.no || 999) - (+b.no || 999) || a.station.localeCompare(b.station); });
+  var counts = {}; (must(await sb.from('upx_rows').select('cutoff_id,status')) || []).forEach(function (r) { var c = counts[r.cutoff_id] = counts[r.cutoff_id] || { n: 0, ok: 0 }; c.n++; if (r.status) c.ok++; });
+  var comps = {}; rows.forEach(function (r) { if (r.company) comps[r.company] = 1; });
+  var h = '<div class="card abbar"><div class="abb-sel"><label class="small muted" for="uxcut">Cut-off</label><select class="inp" id="uxcut">' + cuts.map(function (c) { var k = counts[c.id] || { n: 0, ok: 0 }; return '<option value="' + e(c.id) + '"' + (c.id === id ? ' selected' : '') + '>Cut-off ' + e(ENG.cutoffLong(D(c.start), D(c.end_date))) + ' · ' + k.ok + '/' + k.n + '</option>'; }).join('') + '</select></div><div class="abb-act"><button class="btn red sm" type="button" id="ux-new">＋ New cut-off</button><button class="btn ghost sm danger" type="button" id="ux-del">Delete</button></div></div>' +
+    '<div class="kpis abk" id="ux-k"></div><div class="card"><div class="segtabs" id="ux-f">' + [['', 'All'], ['NONE', 'Not yet confirmed'], ['DONE', 'DONE · Uploadtrix'], ['MANUAL', 'MANUAL']].map(function (t) { return '<a href="javascript:void 0" data-uf="' + t[0] + '" class="' + ((S.uxFlt || '') === t[0] ? 'on' : '') + '">' + t[1] + '</a>'; }).join('') + '</div>' +
+    '<div class="filters abf"><input class="inp" id="ux-q" type="search" placeholder="🔍 Search a station…" value="' + e(S.uxQ || '') + '"><select class="inp" id="ux-co"><option value="">All companies</option>' + Object.keys(comps).sort().map(function (c) { return '<option' + (c === S.uxCo ? ' selected' : '') + '>' + e(c) + '</option>'; }).join('') + '</select></div><div class="row abacts">' + XL.btns('ux-r', 'Report:') + '</div>' +
+    '<details class="uxbulk"><summary><b>Mark many stations at once</b> · paste station names or numbers (one per line, e.g. from Viber)</summary><div class="abform"><label class="fld wide"><span>Stations</span><textarea class="inp" id="ux-paste" rows="5" placeholder="58-San Leonardo&#10;Sta. Rita&#10;112"></textarea></label><label class="fld"><span>Mark as</span><select class="inp" id="ux-bs"><option value="DONE">DONE · Uploadtrix</option><option value="MANUAL">MANUAL</option><option value="">Not yet confirmed (clear)</option></select><button class="btn red" id="ux-bgo" type="button">Apply</button></label></div><div id="ux-bmsg"></div></details>' +
+    '<div class="tw abtall"><table class="t cards"><thead><tr><th>No.</th><th>Station</th><th>Status</th><th>Confirm</th><th style="min-width:180px">Remarks</th><th>Updated</th></tr></thead><tbody id="ux-b"></tbody></table></div><p class="muted small">DONE = the station confirmed through Uploadtrix. MANUAL = confirmed another way (Viber, call, paper). Every click is saved right away.</p></div>';
+  var pg = await page('Uploadtrix', 'Payroll Support · Attendance per cut-off', h);
+  $('#uxcut', pg).onchange = function () { go('upx', { c: this.value }); };
+  $('#ux-new', pg).onclick = function () { upxNew(cuts); };
+  $('#ux-del', pg).onclick = async function () { if (!confirm('Delete the Uploadtrix cut-off ' + label + ' and its ' + rows.length + ' station rows? This cannot be undone.')) return; await run('Deleting…', async function () { must(await sb.from('upx_cutoffs').delete().eq('id', id)); }); try { sessionStorage.removeItem('upx_cut'); } catch (x) {} flash('Deleted.'); go('upx', {}); };
+  function kpis() {
+    var d = 0, m = 0; rows.forEach(function (r) { if (r.status === 'DONE') d++; else if (r.status === 'MANUAL') m++; }); var n = rows.length, not = n - d - m, pct = n ? (d + m) / n : 0;
+    $('#ux-k', pg).innerHTML = abKpi((d + m) + ' / ' + n, 'Stations confirmed', 'Cut-off ' + e(label)) + abKpi(d, 'DONE · Uploadtrix', 'Confirmed through Uploadtrix', AB_G) + abKpi(m, 'MANUAL', 'Confirmed another way', '#1C64C2') + abKpi(not, 'Not yet confirmed', 'Follow up these stations', not ? AB_R : '') +
+      '<div class="kpi uxg"><div class="gauge" role="img" aria-label="' + Math.round(pct * 100) + '% confirmed"><i class="d" style="width:' + (n ? d / n * 100 : 0) + '%"></i><i class="m" style="width:' + (n ? m / n * 100 : 0) + '%"></i></div><small class="muted">' + Math.round(pct * 100) + '% confirmed · green DONE, blue MANUAL, red not yet</small></div>';
+  }
+  function draw() {
+    S.uxQ = $('#ux-q', pg).value; S.uxCo = $('#ux-co', pg).value;
+    var q2 = S.uxQ.toLowerCase().trim(), co = S.uxCo, fl = S.uxFlt || '';
+    var L = rows.filter(function (r) { return !(fl === 'NONE' && r.status || fl && fl !== 'NONE' && r.status !== fl || co && r.company !== co || q2 && (r.station + ' ' + r.company).toLowerCase().indexOf(q2) < 0); });
+    $('#ux-b', pg).innerHTML = L.map(function (r) { var k = r.status || 'NONE'; return '<tr class="upx-' + k + '"><td data-l="No.">' + e(r.no) + '</td><td data-l="Station"><b>' + e(r.station) + '</b><div class="small muted">' + e(r.company) + '</div></td><td data-l="Status"><span class="upx-st ' + k + '">' + UPX_ST[r.status || ''] + '</span></td><td class="nowrap" data-l="Confirm"><span class="upx-b"><button type="button" class="d' + (r.status === 'DONE' ? ' on' : '') + '" data-us="DONE" data-st="' + e(r.station) + '">DONE</button><button type="button" class="m' + (r.status === 'MANUAL' ? ' on' : '') + '" data-us="MANUAL" data-st="' + e(r.station) + '">MANUAL</button>' + (r.status ? '<button type="button" data-us="" data-st="' + e(r.station) + '" title="Back to not yet confirmed" aria-label="Clear">✕</button>' : '') + '</span></td><td data-l="Remarks"><input class="inp upx-rm" data-rm="' + e(r.station) + '" value="' + e(r.remarks) + '" placeholder="Optional" aria-label="Remarks for ' + e(r.station) + '"></td><td class="small muted nowrap" data-l="Updated">' + (r.by ? e(r.by) + '<br>' + e(r.at) : '—') + '</td></tr>'; }).join('') || '<tr><td colspan="6" class="empty">No station matches.</td></tr>';
+    $$('[data-us]', pg).forEach(function (x) { x.onclick = function () { save([{ station: x.dataset.st, status: x.dataset.us }]); }; });
+    $$('[data-rm]', pg).forEach(function (x) { x.onchange = function () { save([{ station: x.dataset.rm, remarks: x.value }]); }; });
+  }
+  var chain = Promise.resolve(), me = S.me.name || userLabel(S.me.email);
+  function save(ups) {
+    var by = {}, recs = []; rows.forEach(function (r) { by[ATT.stationKey(r.station)] = r; });
+    ups.forEach(function (u) { var r = by[ATT.stationKey(u.station)]; if (!r) return; if (u.status !== undefined) r.status = u.status; if (u.remarks !== undefined) r.remarks = u.remarks; r.by = me; r.at = 'saving…'; recs.push({ cutoff_id: id, station: r.station, no: r.no, company: r.company, status: r.status, remarks: r.remarks, by_name: me, at: new Date().toISOString() }); });
+    kpis(); if (!(document.activeElement && document.activeElement.classList.contains('upx-rm'))) draw();
+    chain = chain.then(async function () { must(await sb.from('upx_rows').upsert(recs)); recs.forEach(function (x) { var r = by[ATT.stationKey(x.station)]; if (r && r.at === 'saving…') r.at = dtime(x.at); }); if (!(document.activeElement && document.activeElement.classList.contains('upx-rm'))) draw(); })
+      .catch(function (er) { toast('Not saved: ' + e(errText(er)) + '. Reload the cut-off and try again.', true); });
+  }
+  $$('[data-uf]', pg).forEach(function (x) { x.onclick = function () { S.uxFlt = x.dataset.uf; $$('[data-uf]', pg).forEach(function (y) { y.classList.toggle('on', y === x); }); draw(); }; });
+  $('#ux-q', pg).oninput = draw; $('#ux-co', pg).onchange = draw;
+  $('#ux-bgo', pg).onclick = function () {
+    var lines = $('#ux-paste', pg).value.split(/\r?\n|,(?![^(]*\))/).map(function (t) { return t.replace(/^\s*[-•*\d.)]+\s+(?=\D)/, '').trim(); }).filter(Boolean);
+    if (!lines.length) return toast('Paste at least one station.', true);
+    var mark = $('#ux-bs', pg).value, found = [], miss = [];
+    lines.forEach(function (t) { var m = PC.stationMatch(t, rows); if (m) { if (found.indexOf(m.station) < 0) found.push(m.station); } else miss.push(t); });
+    if (found.length) save(found.map(function (s) { return { station: s, status: mark }; }));
+    $('#ux-bmsg', pg).innerHTML = '<p class="small">' + found.length + ' station' + (found.length === 1 ? '' : 's') + ' marked ' + e(UPX_ST[mark]) + '.</p>' + (miss.length ? '<p class="alert warn">Not found: ' + miss.map(e).join(', ') + '</p>' : '');
+    if (found.length) $('#ux-paste', pg).value = miss.join('\n');
+  };
+  XL.wire('ux-r', function (kind) { return XL.upxReport(kind, { label: label, start: cut.start, end: cut.end_date }, rows, abUser()); });
+  kpis(); draw();
+};
+function upxNew(cuts) {
+  var used = {}, s0 = addDays(abSun(iso(new Date())), -7); cuts.forEach(function (c) { used[c.start] = 1; });
+  while (used[s0]) s0 = addDays(s0, 7);
+  var d = modal('New Uploadtrix cut-off', '<p class="muted small">Every active station gets a row, set to <b>Not yet confirmed</b>. Then mark each station <b>DONE</b> (uploaded in Uploadtrix) or <b>MANUAL</b> once it confirms.</p><div class="abform"><label class="fld"><span>From (Sunday)</span><input class="inp" type="date" id="ux-s" value="' + s0 + '"></label><label class="fld"><span>To (Saturday)</span><input class="inp" type="date" id="ux-e" value="' + addDays(s0, 6) + '"></label></div><p class="small" id="ux-pt">' + e(abWeek(s0)) + '</p><div class="row"><button class="btn red" type="button" id="ux-mk">Create cut-off</button></div>');
+  $('#ux-s', d).onchange = function () { $('#ux-e', d).value = addDays(this.value, 6); $('#ux-pt', d).textContent = ENG.cutoffLong(D(this.value), D($('#ux-e', d).value)); };
+  $('#ux-e', d).onchange = function () { $('#ux-pt', d).textContent = ENG.cutoffLong(D($('#ux-s', d).value), D(this.value)); };
+  $('#ux-mk', d).onclick = async function () {
+    var s = $('#ux-s', d).value, en = $('#ux-e', d).value || addDays(s, 6); if (!s) return toast('Set the cut-off dates.', true);
+    var id = 'U' + s.replace(/-/g, ''); if (cuts.some(function (c) { return c.id === id; })) return toast('This cut-off already exists. Pick it from the list.', true);
+    var sts = S.stations.filter(function (x) { return x.active && x.code !== 'TEST'; }).sort(function (a, b) { return (a.no || 999) - (b.no || 999); });
+    await run('Creating the cut-off…', async function () {
+      must(await sb.from('upx_cutoffs').insert({ id: id, start: s, end_date: en, created_by: S.me.name || userLabel(S.me.email) }));
+      for (var i = 0; i < sts.length; i += 200) must(await sb.from('upx_rows').insert(sts.slice(i, i + 200).map(function (x) { return { cutoff_id: id, station: x.name, no: String(x.no || ''), company: x.company || hdiName(x.code) || '' }; })));
+    });
+    d.close(); flash('✓ Cut-off ' + e(ENG.cutoffLong(D(s), D(en))) + ' created for ' + sts.length + ' stations.'); go('upx', { c: id });
+  };
+}
 
 /* ================= Start ================= */
 (async function boot() {
