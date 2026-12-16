@@ -626,3 +626,9 @@ tr.gh-grp em{font-style:normal;margin-left:8px;background:rgba(255,255,255,.2);b
 @media (max-width:380px){table.cards tr{grid-template-columns:1fr}.tm-c{font-size:21px}}
 .filters select.inp{min-width:0;max-width:100%}
 @media (max-width:700px){.filters select.inp,.filters input.inp{width:100%;flex:1 1 100%}.attp .ch{flex-wrap:wrap}.attp .ch .row{width:100%}}
+/* v6: Payroll Support modules in the admin menu */
+.side nav .navsec{margin:14px 12px 4px;font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#FFD23F;opacity:.9}
+.side nav a.psnav small{margin-left:auto;opacity:.55;font-size:12px}
+.pslink-card{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.pslink-card a{display:block;padding:14px 16px;border-radius:14px;background:#fff;border:1px solid var(--line,#E3E7F2);text-decoration:none;color:inherit}
+.pslink-card a b{display:block;color:var(--navy,#0F1F5B)}.pslink-card a span{font-size:13px;color:#5F6680}
