@@ -196,8 +196,9 @@ async function route() {
 window.addEventListener('hashchange', route);
 
 /* ---------- layout ---------- */
+var PS_NAV = [['-', 'Payroll Support'], ['ps-st', '🏷', 'Station Records', 'support/#stlist'], ['ps-att', '📅', 'HR Attendance Processed', 'support/#att'], ['ps-ab', '₱', 'Add-back Report', 'support/#dash'], ['ps-upx', '✔', 'Uploadtrix', 'support/#upx'], ['ps-all', '⋯', 'All Payroll Support tools', 'support/#home']];
 function navItems() {
-  if (S.me.role === 'admin') return [['home', '▦', 'Dashboard'], ['validate', '☰', 'Payroll Concerns'], ['raise', '+', 'Raise a Concern'], ['deadlines', '⏱', 'Cut-offs & Deadlines'], ['employees', '👥', 'Active List of Employees'], ['attupload', '🗓', 'HR Attendance Summary'], ['users', '👤', 'Users'], ['stations', '⛽', 'Stations'], ['settings', '⚙', 'Settings']];
+  if (S.me.role === 'admin') return [['home', '▦', 'Dashboard'], ['validate', '☰', 'Payroll Concerns'], ['raise', '+', 'Raise a Concern'], ['deadlines', '⏱', 'Cut-offs & Deadlines'], ['employees', '👥', 'Active List of Employees'], ['attupload', '🗓', 'HR Attendance Summary'], ['users', '👤', 'Users'], ['stations', '⛽', 'Stations'], ['settings', '⚙', 'Settings']].concat(PS_NAV);
   if (S.me.role === 'ho') return [['raise', '+', 'Raise a Concern'], ['mine', '☰', 'My Concerns']];
   return [['home', '⌂', 'Station Overview'], ['roster', '👥', 'Active List of Employees']].concat(S.prog === 'CAP' ? [['att', '🗓', 'HR Attendance Processed']] : []).concat([['raise', '+', 'Raise a Concern'], ['mine', '☰', 'My Concerns']]);
 }
@@ -222,7 +223,7 @@ async function page(title, kicker, html) {
   var fl = (S.flash || []).map(function (f) { return '<div class="alert ' + f[0] + '">' + f[1] + '</div>'; }).join(''); S.flash = [];
   root.innerHTML = '<div class="shell"><aside class="side" id="side"><a class="brand" href="#/home"><img src="psMark.png" alt=""><div><b>K-Pay</b><span>KAAGAPAY SA PAYROLL</span></div></a>' +
     (S.me.role === 'station' && S.prog ? '<a class="segchip" href="#/choose"><small>' + e((S.stById[S.me.station_id] || {}).name || 'Station') + '</small><b>' + e(PROGS[S.prog]) + '</b><span>Switch ⇄</span></a>' : S.me.role === 'ho' ? '<div class="segchip"><small>Working on</small><b>Head-Office Employees</b></div>' : '') +
-    '<nav>' + navItems().map(function (n) { return '<a href="#/' + n[0] + '" class="' + (navOn(n[0]) ? 'on' : '') + '"><i>' + n[1] + '</i>' + e(n[2]) + (counts[n[0]] ? '<em>' + counts[n[0]] + '</em>' : '') + '</a>'; }).join('') + '</nav>' +
+    '<nav>' + navItems().map(function (n) { if (n[0] === '-') return '<div class="navsec">' + e(n[1]) + '</div>'; if (n[3]) return '<a href="' + n[3] + '" class="psnav"><i>' + n[1] + '</i>' + e(n[2]) + '<small>↗</small></a>'; return '<a href="#/' + n[0] + '" class="' + (navOn(n[0]) ? 'on' : '') + '"><i>' + n[1] + '</i>' + e(n[2]) + (counts[n[0]] ? '<em>' + counts[n[0]] + '</em>' : '') + '</a>'; }).join('') + '</nav>' +
     '<div class="grow"></div><div class="who"><b>' + e(S.me.name || userLabel(S.me.email)) + '</b><span>' + e(userLabel(S.me.email)) + ' · ' + e(S.me.role === 'admin' ? 'Payroll team' : S.me.role === 'ho' ? 'Head Office' : 'Station') + '</span>' +
     '<div class="row"><a class="btn sm ghost" href="#/password">Password</a><button class="btn sm ghost" id="logout" type="button">Log out</button></div></div></aside>' +
     '<div class="backdrop" id="backdrop"></div><div class="main"><header class="mtop"><button class="ib" id="menu" type="button" aria-label="Menu">☰</button><img src="psMark.png" alt=""><div class="mt-t"><b>' + e(title) + '</b><span>' + e(S.prog ? (S.me.role === 'station' ? PROGS[S.prog] + ' · ' + ((S.stById[S.me.station_id] || {}).name || '') : 'Head-Office Employees') : 'K-Pay') + '</span></div></header>' +
@@ -509,26 +510,35 @@ async function cutImage(cs, rows) {   // a picture of the cut-off's concerns, to
   function wrap(txt, maxW) { var words = String(txt).split(' '), lines = [], cur = ''; words.forEach(function (w) { var t = cur ? cur + ' ' + w : w; if (x.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t; }); if (cur) lines.push(cur); return lines; }
   var LH = 36 * k, RIGHT = 300 * k;
   var blocks = rows.map(function (c) { font('600', 25 * k); var ls = []; effItems(c).forEach(function (it) { wrap(dshort(it.d) + '  –  ' + (it.desc || ''), W - 2 * P - RIGHT - 70).forEach(function (l, j) { ls.push({ t: l, first: !j }); }); }); return { c: c, lines: ls, h: Math.max(176 * k, 106 * k + ls.length * LH) }; });
-  var HEAD = 330, STATS = 150, GAP = 16 * k, H = HEAD + STATS + blocks.reduce(function (t, bl) { return t + bl.h + GAP; }, 0) + 120;
+  var HEAD = 370, STATS = 150, GAP = 16 * k, H = HEAD + STATS + blocks.reduce(function (t, bl) { return t + bl.h + GAP; }, 0) + 120, HB = 340;
   cv.width = W * 2; cv.height = H * 2; x.scale(2, 2);
   x.fillStyle = '#F3F5FA'; x.fillRect(0, 0, W, H);
-  // header: Rephil colours + the Rephil and Payroll Support logos
-  var g = x.createLinearGradient(0, 0, W, 300); g.addColorStop(0, '#0F1F5B'); g.addColorStop(1, '#273CA0'); x.fillStyle = g; x.fillRect(0, 0, W, 300);
-  x.save(); x.beginPath(); x.rect(0, 0, W, 300); x.clip();
-  x.fillStyle = '#E8112D'; x.beginPath(); x.ellipse(-40, 120, 300, 200, -0.35, 0, Math.PI * 2); x.fill();
-  x.fillStyle = '#FFD200'; x.globalAlpha = .9; for (var r0 = 0; r0 < 12; r0++) { x.save(); x.translate(W - 70, 250); x.rotate(r0 * Math.PI / 6); x.beginPath(); x.moveTo(-7, 34); x.lineTo(7, 34); x.lineTo(0, 64); x.closePath(); x.fill(); x.restore(); }
-  x.beginPath(); x.arc(W - 70, 250, 27, 0, Math.PI * 2); x.fill(); x.globalAlpha = 1; x.restore();
-  x.fillStyle = '#fff'; rr(P, 34, 176, 100, 50); if (logo) x.drawImage(logo, P + 16, 42, 144, 84);
-  if (ps) { var pw = 320, ph = pw * ps.height / ps.width; x.fillStyle = '#fff'; rr(W - P - pw - 24, 34, pw + 24, ph + 20, 16); x.drawImage(ps, W - P - pw - 12, 44, pw, ph); }
-  font('800', 19); x.fillStyle = '#FFD23F'; x.fillText('K-PAY · PAYROLL CONCERNS', P + 200, 172);
-  font('800', 42); x.fillStyle = '#fff'; x.fillText(ownerName(), P + 200, 218);
-  font('600', 21); x.fillStyle = '#C9D6FF'; x.fillText((S.prog === 'HO' ? 'Head-Office Employees' : PROGS[S.prog]) + ((S.stById[S.me.station_id] || {}).name && S.me.role === 'station' ? ' · ' + S.stById[S.me.station_id].name : ''), P + 200, 250);
-  font('700', 20); x.fillStyle = '#fff'; x.fillText('RAISED IN CUT-OFF  ', P, 286); var lw = x.measureText('RAISED IN CUT-OFF  ').width; font('800', 24); x.fillText(plabel(cs[0], cs[1], true), P + lw, 287);
+  // header: one grid — logos in a row on top, then one left-aligned column of text
+  var g = x.createLinearGradient(0, 0, W, HB); g.addColorStop(0, '#0F1F5B'); g.addColorStop(1, '#273CA0'); x.fillStyle = g; x.fillRect(0, 0, W, HB);
+  x.save(); x.beginPath(); x.rect(0, 0, W, HB); x.clip();
+  x.fillStyle = '#E8112D'; x.beginPath(); x.moveTo(0, 0); x.lineTo(340, 0); x.bezierCurveTo(310, 96, 200, 150, 0, 152); x.closePath(); x.fill();   // red corner behind the Rephil logo only
+  var SX = W - 92, SY = HB - 92;   // sun, bottom-right, clear of the text
+  x.fillStyle = '#FFD200'; x.globalAlpha = .92; for (var r0 = 0; r0 < 12; r0++) { x.save(); x.translate(SX, SY); x.rotate(r0 * Math.PI / 6); x.beginPath(); x.moveTo(-7, 36); x.lineTo(7, 36); x.lineTo(0, 64); x.closePath(); x.fill(); x.restore(); }
+  x.beginPath(); x.arc(SX, SY, 28, 0, Math.PI * 2); x.fill(); x.globalAlpha = 1; x.restore();
+  var LY = 32, LHt = 96;   // both logo cards: same top, same height
+  x.fillStyle = '#fff'; rr(P, LY, 172, LHt, LHt / 2); if (logo) { var lh = LHt - 18, lw2 = Math.min(150, lh * logo.width / logo.height); x.drawImage(logo, P + (172 - lw2) / 2, LY + 9, lw2, lh); }
+  if (ps) { var ph = LHt - 24, pw = ph * ps.width / ps.height; x.fillStyle = '#fff'; rr(W - P - pw - 32, LY, pw + 32, LHt, 18); x.drawImage(ps, W - P - pw - 16, LY + 12, pw, ph); }
+  var TX = P, TW = W - 2 * P - 180;
+  function fit(txt, w, sz, min) { font(w, sz); while (x.measureText(txt).width > TW && sz > min) { sz -= 1; font(w, sz); } return sz; }
+  x.textBaseline = 'alphabetic';
+  font('800', 18); x.fillStyle = '#FFD23F'; x.fillText('K-PAY · PAYROLL CONCERNS', TX, 172);
+  fit(ownerName(), '800', 42, 26); x.fillStyle = '#fff'; x.fillText(ownerName(), TX, 218);
+  var sub = (S.prog === 'HO' ? 'Head-Office Employees' : PROGS[S.prog]) + ((S.stById[S.me.station_id] || {}).name && S.me.role === 'station' ? ' · ' + S.stById[S.me.station_id].name : '');
+  fit(sub, '600', 21, 15); x.fillStyle = '#C9D6FF'; x.fillText(sub, TX, 250);
+  // cut-off pill, same left edge as the text
+  var lab = 'RAISED IN CUT-OFF', val = plabel(cs[0], cs[1], true); font('800', 15); var w1 = x.measureText(lab).width; font('800', 23); var w2 = x.measureText(val).width;
+  x.fillStyle = 'rgba(255,255,255,.13)'; rr(TX, 268, w1 + w2 + 52, 46, 23);
+  font('800', 15); x.fillStyle = '#FFD23F'; x.fillText(lab, TX + 20, 297); font('800', 23); x.fillStyle = '#fff'; x.fillText(val, TX + 20 + w1 + 14, 299);
   // stats: concerns + employees
   var emps = {}; rows.forEach(function (c) { emps[c.emp_id || c.emp_name] = 1; }); var ne = Object.keys(emps).length;
   [[n, n === 1 ? 'Concern' : 'Concerns'], [ne, ne === 1 ? 'Employee' : 'Employees']].forEach(function (st, i) {
-    var bw = (W - 2 * P - 20) / 2, bx = P + i * (bw + 20); x.fillStyle = '#fff'; rr(bx, 324, bw, 118, 22);
-    x.fillStyle = i ? '#1E6FE6' : '#E8112D'; x.fillRect(bx, 346, 6, 74); font('800', 52); x.fillStyle = '#0F1F5B'; x.fillText(String(st[0]), bx + 30, 392); font('700', 22); x.fillStyle = '#5F6680'; x.fillText(st[1], bx + 30, 426);
+    var bw = (W - 2 * P - 20) / 2, bx = P + i * (bw + 20), by = HB + 24; x.fillStyle = '#fff'; rr(bx, by, bw, 118, 22);
+    x.fillStyle = i ? '#1E6FE6' : '#E8112D'; x.fillRect(bx, by + 22, 6, 74); font('800', 52); x.fillStyle = '#0F1F5B'; x.fillText(String(st[0]), bx + 30, by + 68); font('700', 22); x.fillStyle = '#5F6680'; x.fillText(st[1], bx + 30, by + 102);
   });
   var y = HEAD + STATS, SC = { Submitted: '#1C64C2', Returned: '#B87700', Validated: '#1E7A4C', Rejected: '#B50C20', Endorsed: '#5B3CC4', Draft: '#5F6680' };
   blocks.forEach(function (bl, i) {
@@ -1206,6 +1216,7 @@ PAGES.attupload = async function () {
   srch += '</div>';
   var h = srch + '<div class="card upl"><h3>Import this week’s HR Attendance Summary Processed</h3><p class="muted">Upload HR’s file (for example <i>Attendance for October 18 – 24, 2026.xlsx</i>). The sheet with <b>Employee, Employee Name, Location, Target Date, Card In, Card Out</b> is read, with all its columns. When a CAPAREL station raises a concern and picks an employee, it sees that employee’s full attendance summary from this file, with the concern dates highlighted. Uploading the same week again replaces it.</p>' +
     '<label class="drop" id="attdrop"><input type="file" id="attfile" accept=".xlsx,.xls,.csv"><span class="di">⬆</span><b>Choose the Excel file</b><small>or drop it here</small></label><div id="attinfo" class="muted small"></div><div class="row"><button class="btn red" id="attgo" type="button" disabled>Upload &amp; publish</button><div class="progress hidden" id="attprog"><i></i></div></div></div>' +
+    '<div class="card upl"><h3>Load from the Payroll Support module</h3><p class="muted">Every week imported in <a href="support/#att">Payroll Support → HR Attendance Processed</a> can be shown to the stations here too, without uploading the file again. <b>Load new weeks</b> adds the weeks K-Pay doesn’t have yet; tick the box to also refresh weeks already here.</p><p class="small" id="psinfo">Checking the Payroll Support module…</p><div class="row"><button class="btn red" id="psload" type="button" disabled>↻ Load new weeks</button><label class="small"><input type="checkbox" id="psall"> also replace weeks already in K-Pay</label><div class="progress hidden" id="psprog"><i></i></div></div></div>' +
     '<div class="card flush"><div class="tw"><table class="t"><thead><tr><th>Week</th><th class="c">Rows</th><th>Uploaded</th><th>Status</th><th></th></tr></thead><tbody>' +
     (weeks.length ? weeks.map(function (w) { return '<tr><td><b>' + e(plabel(w.week, w.week_end, true)) + '</b>' + (w.sample ? ' <span class="badge tst">Sample · Test Station only</span>' : '') + '<small>' + e(w.file_name) + '</small></td><td class="c">' + (w.rows_count || 0).toLocaleString() + '</td><td>' + e(dtime(w.uploaded_at)) + '</td><td>' + (w.published ? '<span class="badge b-validated">Shown to stations</span>' : '<span class="badge b-draft">Hidden</span>') + '</td><td class="nowrap"><button class="btn sm ghost" data-tg="' + w.week + '" data-p="' + (w.published ? 1 : 0) + '">' + (w.published ? 'Hide' : 'Show') + '</button> <button class="btn sm ghost danger" data-rm="' + w.week + '">Remove</button></td></tr>'; }).join('') : '<tr><td colspan="5" class="empty">No week uploaded yet.</td></tr>') +
     '</tbody></table></div></div><div class="card row spread"><div><b>Test Station sample</b><p class="muted small" style="margin:2px 0 0">Puts example HR Attendance Processed (last 2 weeks and the weeks of its concerns) on the Test Station’s 3 CAPAREL employees, so you can see how it looks in a concern. Only the Test Station sees the sample weeks.</p></div><button class="btn" type="button" id="tsamp">↻ Reload Test Station sample</button></div><form class="row muted small" id="keepf">Keep the latest <input class="inp sm" style="width:70px" type="number" name="keep" min="4" max="52" value="' + e(S.set.att_keep || 10) + '"> weeks (older weeks are removed to save space). <button class="btn sm ghost">Save</button></form>';
@@ -1218,12 +1229,17 @@ PAGES.attupload = async function () {
   var f = $('#attfile', pg), gob = $('#attgo', pg), info = $('#attinfo', pg), bar = $('#attprog', pg), weeksData = null, fname = '', head = null;
   function dt(v, withTime) {
     if (v === '' || v === null || v === undefined) return ''; var c;
-    if (typeof v === 'number') { c = XLSX.SSF.parse_date_code(v); if (!c) return ''; } else { var t0 = new Date(String(v)); if (isNaN(t0)) return ''; c = { y: t0.getFullYear(), m: t0.getMonth() + 1, d: t0.getDate(), H: t0.getHours(), M: t0.getMinutes() }; }
+    var iso = typeof v === 'string' && v.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2}))?/);
+    if (iso) c = { y: +iso[1], m: +iso[2], d: +iso[3], H: +(iso[4] || 0), M: +(iso[5] || 0) };
+    else if (typeof v === 'number') { c = XLSX.SSF.parse_date_code(v); if (!c) return ''; } else { var t0 = v instanceof Date ? v : new Date(String(v)); if (isNaN(t0)) return ''; c = { y: t0.getFullYear(), m: t0.getMonth() + 1, d: t0.getDate(), H: t0.getHours(), M: t0.getMinutes() }; }
     var s0 = c.y + '-' + p2(c.m) + '-' + p2(c.d); return withTime ? s0 + ' ' + p2(c.H) + ':' + p2(c.M) : s0;
   }
   function moj(s) { s = String(s === null || s === undefined ? '' : s).trim(); try { return /Ã|Â/.test(s) ? decodeURIComponent(escape(s)) : s; } catch (x) { return s; } }
   function nice(hd, v, w) {
-    var k = String(hd).toLowerCase();
+    var k = String(hd).toLowerCase(), iso = (typeof v === 'string' || v instanceof Date) && /date|card|time in|time out/.test(k) && dt(v instanceof Date ? v : v, 1);
+    if (iso) { var q = iso.match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/), ci = { y: +q[1], m: +q[2], d: +q[3], H: +q[4], M: +q[5] }, d2 = new Date(ci.y, ci.m - 1, ci.d);
+      if (/card|time/.test(k)) return /\d:\d/.test(String(v)) || v instanceof Date ? MON[ci.m - 1] + ' ' + ci.d + ' · ' + (ci.H % 12 || 12) + ':' + p2(ci.M) + ' ' + (ci.H < 12 ? 'AM' : 'PM') : MON[ci.m - 1] + ' ' + ci.d;
+      return (/target/.test(k) ? DAY[d2.getDay()] + ', ' : '') + MON[ci.m - 1] + ' ' + ci.d + (/hired/.test(k) ? ', ' + ci.y : ''); }
     if (typeof v === 'number' && /date|card|time in|time out/.test(k) && v > 20000) {
       var c = XLSX.SSF.parse_date_code(v); if (!c) return String(w || v); var dd = new Date(c.y, c.m - 1, c.d);
       if (/card|time/.test(k)) { return MON[c.m - 1] + ' ' + c.d + ' · ' + (c.H % 12 || 12) + ':' + p2(c.M) + ' ' + (c.H < 12 ? 'AM' : 'PM'); }
@@ -1233,6 +1249,22 @@ PAGES.attupload = async function () {
     var s1 = moj(w !== undefined && w !== '' ? w : v); return /^null$/i.test(s1) ? '—' : s1.replace(/\s{2,}/g, ' · ');
   }
   function num(v) { return typeof v === 'number' ? Math.round(v * 100) / 100 : (isNaN(parseFloat(v)) ? 0 : Math.round(parseFloat(v) * 100) / 100); }
+  function buildAtt(R, T) {   // HR's attendance sheet (rows of cells) → K-Pay attendance rows; null when the sheet isn't one
+    var hi = -1, K = {}, rows = [], hd0;
+    for (var x = 0; x < Math.min(R.length, 15) && hi < 0; x++) { var low = R[x].map(function (v) { return String(v).trim().toLowerCase(); }); if (low.indexOf('employee') >= 0 && low.indexOf('target date') >= 0) { hi = x; low.forEach(function (k, n) { if (k && K[k] === undefined) K[k] = n; }); } }
+    if (hi < 0) return null; hd0 = R[hi].map(function (v) { return String(v).trim(); });
+    var g = function (r, k) { return K[k] !== undefined ? r[K[k]] : ''; };
+    for (var y = hi + 1; y < R.length; y++) {
+      var r = R[y], t = T[y] || [], d = dt(g(r, 'target date')); if (!d || !g(r, 'employee')) continue;
+      var loc = moj(g(r, 'location')), m = loc.match(/^\s*(\d+)/), st = m ? S.stations.filter(function (s) { return s.no === +m[1]; })[0] : null;
+      rows.push({ emp_id: String(g(r, 'employee')).trim(), name: moj(g(r, 'employee name')), station_id: st ? st.id : null, location: loc, position: String(g(r, 'position title') || ''), d: d, shift: String(g(r, 'work shift') || ''),
+        card_in: dt(g(r, 'card in') !== '' ? g(r, 'card in') : g(r, 'time in'), 1), card_out: dt(g(r, 'card out') !== '' ? g(r, 'card out') : g(r, 'time out'), 1),
+        work: num(g(r, 'work')), late: num(g(r, 'late')), ot: num(g(r, 'total ot') || g(r, 'overtime')), nd: num(g(r, 'nightdiff')), ut: num(g(r, 'undertime')),
+        present: num(g(r, 'present')), absent: num(g(r, 'absent')), halfday: num(g(r, 'halfday')), paid: String(g(r, 'date paid') || '').trim(), tags: String(g(r, 'tags') || '').replace(/\s+/g, ' ').trim().slice(0, 400),
+        raw: hd0.map(function (h0, n) { return nice(h0, r[n], t[n]); }) });
+    }
+    return { rows: rows, head: hd0 };
+  }
   async function read(file) {
     fname = file.name; info.textContent = 'Reading ' + file.name + '…'; gob.disabled = true;
     try {
@@ -1240,19 +1272,8 @@ PAGES.attupload = async function () {
       var wb = XLSX.read(await file.arrayBuffer(), { type: 'array' }), rows = []; head = null;
       wb.SheetNames.forEach(function (sn) {
         if (rows.length) return;
-        var ws = wb.Sheets[sn], R = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: false }), T = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '', blankrows: false }), hi = -1, K = {};
-        for (var x = 0; x < Math.min(R.length, 15) && hi < 0; x++) { var low = R[x].map(function (v) { return String(v).trim().toLowerCase(); }); if (low.indexOf('employee') >= 0 && low.indexOf('target date') >= 0) { hi = x; low.forEach(function (k, n) { if (k && K[k] === undefined) K[k] = n; }); } }
-        if (hi < 0) return; head = R[hi].map(function (v) { return String(v).trim(); });
-        var g = function (r, k) { return K[k] !== undefined ? r[K[k]] : ''; };
-        for (var y = hi + 1; y < R.length; y++) {
-          var r = R[y], t = T[y] || [], d = dt(g(r, 'target date')); if (!d || !g(r, 'employee')) continue;
-          var loc = moj(g(r, 'location')), m = loc.match(/^\s*(\d+)/), st = m ? S.stations.filter(function (s) { return s.no === +m[1]; })[0] : null;
-          rows.push({ emp_id: String(g(r, 'employee')).trim(), name: moj(g(r, 'employee name')), station_id: st ? st.id : null, location: loc, position: String(g(r, 'position title') || ''), d: d, shift: String(g(r, 'work shift') || ''),
-            card_in: dt(g(r, 'card in') !== '' ? g(r, 'card in') : g(r, 'time in'), 1), card_out: dt(g(r, 'card out') !== '' ? g(r, 'card out') : g(r, 'time out'), 1),
-            work: num(g(r, 'work')), late: num(g(r, 'late')), ot: num(g(r, 'total ot') || g(r, 'overtime')), nd: num(g(r, 'nightdiff')), ut: num(g(r, 'undertime')),
-            present: num(g(r, 'present')), absent: num(g(r, 'absent')), halfday: num(g(r, 'halfday')), paid: String(g(r, 'date paid') || '').trim(), tags: String(g(r, 'tags') || '').replace(/\s+/g, ' ').trim().slice(0, 400),
-            raw: head.map(function (hd, n) { return nice(hd, r[n], t[n]); }) });
-        }
+        var ws = wb.Sheets[sn], R = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: false }), T = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '', blankrows: false });
+        var got = buildAtt(R, T); if (got) { rows = got.rows; head = got.head; }
       });
       if (!rows.length) { info.innerHTML = '<b>No attendance sheet found.</b> The file needs the columns Employee, Employee Name, Location, Target Date, Card In and Card Out.'; return; }
       weeksData = {}; rows.forEach(function (r) { var w = period('CAP', r.d)[0]; (weeksData[w] = weeksData[w] || []).push(r); });
@@ -1261,6 +1282,53 @@ PAGES.attupload = async function () {
       gob.disabled = false;
     } catch (er) { info.textContent = 'Could not read the file: ' + er.message; }
   }
+  // ---- Payroll Support module → K-Pay (the weeks imported there are shown to the stations here)
+  var psb = $('#psload', pg), psi = $('#psinfo', pg), psbar = $('#psprog', pg), psTabs = [];
+  var have = {}; weeks.forEach(function (w) { if (!w.sample) have[w.week] = 1; });
+  (async function () {
+    try {
+      var all = must(await sb.from('ps_sheets').select('name,rows').like('name', 'ATT %').order('name')) || [];
+      psTabs = all.filter(function (t) { return /^ATT \d{4}-\d{2}-\d{2}$/.test(t.name); });
+      var nw = psTabs.filter(function (t) { return !have[t.name.slice(4)]; }).length;
+      psi.innerHTML = psTabs.length ? '<b>' + psTabs.length + ' week(s)</b> in Payroll Support (' + e(plabelOf('CAP', psTabs[0].name.slice(4))) + ' to ' + e(plabelOf('CAP', psTabs[psTabs.length - 1].name.slice(4))) + ') · <b>' + nw + ' not yet in K-Pay</b>.' : 'No HR Attendance Processed week in the Payroll Support module yet.';
+      psb.disabled = !psTabs.length;
+    } catch (er) { psi.textContent = 'Could not read the Payroll Support module: ' + errText(er); }
+  })();
+  async function psRead(name) {   // one Payroll Support tab → rows of cells
+    var m = (must(await sb.from('ps_sheets').select('version').eq('name', name)) || [])[0]; if (!m) return [];
+    var parts = must(await sb.from('ps_parts').select('part,data').eq('name', name).eq('version', m.version).order('part')) || [];
+    var t = parts.map(function (x) { return x.data; }).join(''), txt;
+    if (t[0] === 'J') txt = t.slice(1);
+    else { var bs = atob(t.slice(1)), u8 = new Uint8Array(bs.length); for (var i = 0; i < bs.length; i++) u8[i] = bs.charCodeAt(i); txt = await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'))).text(); }
+    return JSON.parse(txt, function (k, v) { return v && typeof v === 'object' && !Array.isArray(v) && typeof v.$d === 'number' && Object.keys(v).length === 1 ? new Date(v.$d) : v; });
+  }
+  psb.onclick = async function () {
+    var redo = $('#psall', pg).checked, todo = psTabs.filter(function (t) { return redo || !have[t.name.slice(4)]; });
+    if (!todo.length) { psi.innerHTML = '✓ K-Pay already has every week from the Payroll Support module.'; return; }
+    psb.disabled = true; psbar.classList.remove('hidden'); var total = 0;
+    try {
+      for (var n = 0; n < todo.length; n++) {
+        psi.textContent = 'Reading ' + todo[n].name.replace('ATT ', 'week of ') + ' (' + (n + 1) + ' of ' + todo.length + ')…';
+        var vals = await psRead(todo[n].name), got = buildAtt(vals, vals); if (!got || !got.rows.length) continue;
+        var byW = {}; got.rows.forEach(function (r) { var w = period('CAP', r.d)[0]; (byW[w] = byW[w] || []).push(r); });
+        var wk = todo[n].name.slice(4), R = byW[wk] || [];   // the tab's own week (a few rows of the next day stay with their week)
+        Object.keys(byW).forEach(function (w2) { if (w2 !== wk && byW[w2].length > R.length) { wk = w2; R = byW[w2]; } });
+        must(await sb.from('att_weeks').delete().eq('week', wk));
+        must(await sb.from('att_weeks').insert({ week: wk, week_end: addDays(wk, 6), rows_count: R.length, file_name: 'Payroll Support · ' + todo[n].name, head: got.head, published: true, uploaded_by: S.me.id }));
+        for (var i = 0; i < R.length; i += 500) {
+          must(await sb.from('attendance').insert(R.slice(i, i + 500).map(function (r) { return Object.assign({ week: wk }, r); }), { defaultToNull: false }));
+          $('i', psbar).style.width = Math.round(((n + Math.min(1, (i + 500) / R.length)) / todo.length) * 100) + '%';
+        }
+        total += R.length;
+      }
+      var allw = must(await sb.from('att_weeks').select('week').eq('sample', false)) || [];   // loading from Payroll Support keeps every week: raise “keep the latest” so a later upload doesn't drop them
+      if (allw.length > (+S.set.att_keep || 10)) must(await sb.from('settings').upsert({ k: 'att_keep', v: String(Math.min(52, allw.length)) }));
+      try { await sb.rpc('sync_date_hired'); } catch (x) {}
+      try { await sb.rpc('seed_test_samples'); } catch (x) {}
+      await loadBasics();
+      flash('✓ ' + total.toLocaleString() + ' attendance rows from ' + todo.length + ' week(s) of the Payroll Support module are now shown to the stations.'); route();
+    } catch (er) { psi.textContent = 'Stopped: ' + errText(er) + '. Click again — weeks are replaced, nothing is doubled.'; psb.disabled = false; }
+  };
   f.onchange = function () { if (f.files[0]) read(f.files[0]); };
   var drop = $('#attdrop', pg);
   ['dragover', 'dragenter'].forEach(function (t) { drop.addEventListener(t, function (ev) { ev.preventDefault(); drop.classList.add('over'); }); });
