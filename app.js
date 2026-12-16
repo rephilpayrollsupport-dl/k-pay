@@ -16,6 +16,7 @@ var ERR = {
   NO_STATION: 'Pick the station.', NO_DATES: 'Add at least one date.', BAD_STATUS: 'That change is not allowed.', NOT_ALLOWED: 'You are not allowed to do that.',
   INVITE_INVALID: 'The email or invite code is not right, or the code was already used.', 'Database error saving new user': 'The email or invite code is not right, or the code was already used.',
   'Invalid login credentials': 'Wrong email/username or password.', SHORT_PASSWORD: 'The password needs at least 8 characters.',
+  NO_OPEN_CUTOFF: 'No cut-off is open for raising concerns right now. The Payroll team opens it.',
   ALREADY_DONE: 'This concern is already done (HR result is in), so it cannot be re-raised.', NOT_EDITABLE: 'This concern can no longer be edited. Re-raise it instead.',
   LOGIN_TAKEN: 'That email/username is already used by another login.', STATION_HAS_LOGIN: 'This station already has a login. Change its email or password instead.', BAD_LOGIN: 'Type an email or a username.'
 };
@@ -57,13 +58,13 @@ function period(prog, d) {
 function pshift(prog, start, n) { var p = period(prog, start); for (var i = 0; i < Math.abs(n); i++) p = n > 0 ? period(prog, addDays(p[1], 1)) : period(prog, addDays(p[0], -1)); return p; }
 function plabel(s, en, long) { var a = D(s), b = D(en); return MON[a.getMonth()] + ' ' + p2(a.getDate()) + ' – ' + MON[b.getMonth()] + ' ' + p2(b.getDate()) + (long ? ', ' + b.getFullYear() : ''); }
 function plabelOf(prog, s, long) { return plabel(s, period(prog, s)[1], long); }
-function deadline(prog, start) {   // Date or null
-  var k = prog + '|' + start; if (S.dl[k]) return new Date(S.dl[k]);
-  var days = S.set['dl_days_' + prog], tm = S.set['dl_time_' + prog] || '17:00';
-  if (days === undefined || days === null || days === '') return null;
-  var en = D(period(prog, start)[1]); en.setDate(en.getDate() + (+days)); var t = tm.split(':'); en.setHours(+t[0], +t[1], 0, 0); return en;
-}
-function isOpen(prog, start) { var d = deadline(prog, start); return !d || Date.now() <= d.getTime(); }
+/* cut-offs are set by hand by the Payroll team (Cut-offs & Deadlines) */
+function cutsFor(prog) { var g = tgrp(prog); return (S.cuts || []).filter(function (c) { return c.grp === g; }); }
+function cutRec(prog, start) { return cutsFor(prog).filter(function (c) { return c.start_d === start; })[0] || null; }
+function cutOpenNow(c) { var n = Date.now(); return new Date(c.opens_at).getTime() <= n && n <= new Date(c.closes_at).getTime(); }
+function deadline(prog, start) { var c = cutRec(prog, start); return c ? new Date(c.closes_at) : null; }
+function isOpen(prog, start) { var c = cutRec(prog, start); return !!c && cutOpenNow(c); }
+function currentCut(prog) { var o = cutsFor(prog).filter(cutOpenNow).sort(function (a, b) { return b.start_d.localeCompare(a.start_d); })[0]; return o ? [o.start_d, o.end_d] : null; }
 function dueText(d) {
   if (!d) return 'No deadline set'; var left = d.getTime() - Date.now(), h = d.getHours(), tm = (h % 12 || 12) + ':' + p2(d.getMinutes()) + ' ' + (h < 12 ? 'AM' : 'PM');
   if (left < 0) return 'Closed ' + MON[d.getMonth()] + ' ' + p2(d.getDate()) + ', ' + tm;
@@ -71,7 +72,7 @@ function dueText(d) {
   if (left < 86400e3) return 'Closes in ' + Math.floor(left / 3600e3) + ' h · ' + tm;
   return 'Until ' + DAY[d.getDay()] + ', ' + MON[d.getMonth()] + ' ' + p2(d.getDate()) + ' · ' + tm;
 }
-function openPeriods(prog, look) { var out = [], p = period(prog, today()); for (var i = 0; i < (look || 6); i++) { if (isOpen(prog, p[0])) out.push(p); p = pshift(prog, p[0], -1); } return out; }
+function openPeriods(prog) { return cutsFor(prog).filter(cutOpenNow).sort(function (a, b) { return a.start_d.localeCompare(b.start_d); }).map(function (c) { return [c.start_d, c.end_d]; }); }
 function datesLabel(csv, year) {
   var ds = String(csv || '').split(',').filter(Boolean).sort(), out = [], last = '';
   ds.forEach(function (d) { var x = D(d), m = MON[x.getMonth()]; out.push((m === last ? '' : m + ' ') + x.getDate()); last = m; });
@@ -100,10 +101,11 @@ async function fetchAll(build, size) {   // Supabase returns at most 1,000 rows 
   return out;
 }
 async function loadBasics() {
-  var r = await Promise.all([sb.from('settings').select('k,v'), sb.from('deadlines').select('prog,cutoff,deadline'), sb.from('concern_types').select('name,sort,active,grp').order('sort'), fetchAll(function () { return sb.from('stations').select('*').order('no'); })]);
+  var r = await Promise.all([sb.from('settings').select('k,v'), sb.from('deadlines').select('prog,cutoff,deadline'), sb.from('concern_types').select('name,sort,active,grp').order('sort'), fetchAll(function () { return sb.from('stations').select('*').order('no'); }), sb.from('cutoffs').select('*').order('start_d', { ascending: false }).limit(400)]);
   S.set = {}; (must(r[0]) || []).forEach(function (x) { S.set[x.k] = x.v; });
   S.dl = {}; (must(r[1]) || []).forEach(function (x) { if (x.deadline) S.dl[x.prog + '|' + x.cutoff] = x.deadline; });
   S.typesAll = must(r[2]) || []; S.types = S.typesAll.filter(function (t) { return t.active; }).map(function (t) { return t.name; });
+  S.cuts = must(r[4]) || [];
   S.stations = r[3]; S.stById = {}; S.stations.forEach(function (s) { S.stById[s.id] = s; });
 }
 function ownerKey() { return S.me.role === 'station' && S.me.station_id ? 'S' + S.me.station_id : 'U' + S.me.id; }
@@ -123,7 +125,7 @@ async function route() {
     var r = parseHash(); S.route = r.page; S.q = r.q;
     if (!S.me) { if (r.page !== 'signup') r.page = 'login'; return await (PAGES[r.page])(); }
     if (S.me.must_change && r.page !== 'password') return go('password');
-    if (S.me.role === 'admin' && !S.stations.length && r.page !== 'setup' && r.page !== 'password') return go('setup');
+    if (S.me.role === 'admin' && !S.stations.filter(function (x) { return x.code !== 'TEST'; }).length && r.page !== 'setup' && r.page !== 'password') return go('setup');
     if (ADMIN_PAGES.indexOf(r.page) >= 0 && S.me.role !== 'admin') return go('home');
     if (STATION_PAGES.indexOf(r.page) >= 0 && S.me.role !== 'station') return go('home');
     if (S.me.role === 'ho') { S.seg = 'HO'; S.prog = 'HO'; if (r.page === 'choose' || r.page === 'home') return go('raise'); }
@@ -294,7 +296,7 @@ PAGES.choose = async function () {
 
 /* ================= First-time setup (admin): load stations, employees, kinds of concern, invites ================= */
 PAGES.setup = async function () {
-  var n = S.stations.length;
+  var n = S.stations.filter(function (x) { return x.code !== 'TEST'; }).length;   // the test station does not count
   var pg = await page('Set up the portal', 'First time',
     '<div class="card"><h3>Load the starting data</h3><p class="muted">This adds the <b>122 stations</b>, the <b>active employee list (as of Nov 3)</b>, then you make each station\u2019s login in Users. Do it once.</p>' +
     (n ? '<div class="alert ok">Already loaded: ' + n + ' stations.</div><a class="btn" href="#/users">Go to Users → invites</a>' : '<p class="muted small">Choose the file <b>seed.json</b> from the zip on your computer. It has employee names and IDs, so it is <b>not</b> uploaded to GitHub.</p><label class="drop"><input type="file" id="seedf" accept=".json,application/json"><span class="di">⬆</span><b>Choose seed.json</b><small>from the downloaded zip</small></label><button class="btn red big" id="go" type="button" disabled>Load starting data</button>') + '</div>');
@@ -347,19 +349,18 @@ function reraise(c) {
 /* ----- Station Overview ----- */
 async function stationHome() {
   var pg0 = S.prog, st = S.stById[S.me.station_id] || {}, rows = await myConcerns();
-  var nc = must(await sb.from('no_concern').select('*').eq('owner', ownerKey()).eq('prog', pg0)) || [];
   var nEmp = (await sb.from('employees').select('emp_id', { count: 'exact', head: true }).eq('station_id', S.me.station_id).eq('seg', pg0 === 'CAP' ? 'CAPAREL' : 'SSCC')).count || 0;
   var lastWk = pg0 === 'CAP' ? (must(await sb.from('att_weeks').select('week,week_end').eq('published', true).order('week', { ascending: false }).limit(1)) || [])[0] : null;
   var cnt = {}; rows.forEach(function (c) { cnt[c.status] = (cnt[c.status] || 0) + 1; });
   var open = rows.filter(function (c) { return !isDone(c) && c.status !== 'Rejected'; }).length, ret = rows.filter(function (c) { return c.status === 'Returned'; });
   var h = ret.length ? '<div class="alert warn row-al"><span><b>' + ret.length + ' concern(s) were returned to you.</b> Read the Payroll team’s note, edit and submit again.</span><a class="btn sm" href="#/mine?status=Returned">Fix now →</a></div>' : '';
-  var ops = openPeriods(pg0, 4);
+  var ops = openPeriods(pg0);
   h += '<section class="ov-hero p-' + pg0.toLowerCase() + '"><div><div class="kick">' + e(st.name || '') + ' · ' + e(st.grp || '') + '</div><h2>' + e(PROGS[pg0]) + '</h2><p>' + e(progDesc(pg0)) + '</p></div><div class="ov-cuts">';
-  if (!ops.length) { var nx = pshift(pg0, period(pg0, today())[0], 1); h += '<div class="ov-cut closed"><small>NO CUT-OFF OPEN</small><b>Next: ' + e(plabel(nx[0], nx[1], true)) + '</b><span>The Payroll team sets the deadlines.</span></div>'; }
+  if (!ops.length) h += '<div class="ov-cut closed"><small>NO CUT-OFF OPEN</small><b>Not open yet</b><span class="due">The Payroll team opens the cut-off.</span></div>';
   ops.forEach(function (pp) {
-    var mine = rows.filter(function (c) { return c.cutoff === pp[0]; }).length, dec = nc.filter(function (x) { return x.cutoff === pp[0]; })[0], dl = deadline(pg0, pp[0]), soon = dl && dl.getTime() - Date.now() < 86400e3;
+    var mine = rows.filter(function (c) { return c.cutoff === pp[0]; }).length, dl = deadline(pg0, pp[0]), soon = dl && dl.getTime() - Date.now() < 86400e3;
     h += '<div class="ov-cut ' + (soon ? 'soon' : '') + '"><small>CUT-OFF</small><b>' + e(plabel(pp[0], pp[1], true)) + '</b><span class="due">⏱ ' + e(dueText(dl)) + '</span>' +
-      (dec ? '<span class="decl">✓ No concern this cut-off · <button class="linkbtn" data-undo-nc="' + pp[0] + '">Undo</button></span>' : mine ? '<span class="okline">✓ ' + mine + ' concern(s) raised</span>' : '<button class="btn sm ghost light" data-nc="' + pp[0] + '">No concern this cut-off</button>') + '</div>';
+      '<span class="okline">' + (mine ? '✓ ' + mine + ' concern(s) raised' : 'Open for concerns') + '</span></div>';
   });
   h += '</div></section><div class="mods">' +
     '<a class="mod m-emp" href="#/roster"><i>👥</i><b>Active List of Employees</b><span>' + nEmp + ' ' + e(PROGS[pg0]) + ' employee(s) of your station</span></a>' +
@@ -369,20 +370,12 @@ async function stationHome() {
     '<div class="kpis k5">' + kpi('To be validated', cnt.Submitted || 0, 'k-sub', '#/mine?status=Submitted') + kpi('Returned · fix', cnt.Returned || 0, 'k-ret', '#/mine?status=Returned') +
     kpi('Validated', cnt.Validated || 0, 'k-val', '#/mine?status=Validated') + kpi('Endorsed to HR', cnt.Endorsed || 0, 'k-end', '#/mine?status=Endorsed') + kpi('Done · HR result', rows.filter(isDone).length, 'k-don', '#/mine?status=Done') + '</div>' +
     '<div class="card"><div class="ch"><h3>Latest concerns</h3><a class="btn sm ghost" href="#/mine">See all →</a></div>' + concernTable(rows.slice(0, 6), { empty: 'No concerns yet. Tap “Raise a Concern” to start.' }) + '</div>';
-  var pgEl = await page('Station Overview', (st.name || '') + ' · ' + PROGS[pg0], h);
-  $$('[data-nc]', pgEl).forEach(function (b) { b.onclick = async function () {
-    if (!confirm('Tell the Payroll team there is no ' + PROGS[pg0] + ' concern for ' + plabelOf(pg0, b.dataset.nc) + '?')) return;
-    await run('Saving…', async function () { must(await sb.from('no_concern').insert({ prog: pg0, cutoff: b.dataset.nc, owner: ownerKey(), user_id: S.me.id })); });
-    flash('✓ Noted: no ' + e(PROGS[pg0]) + ' concern for ' + e(plabelOf(pg0, b.dataset.nc, true)) + '. Thank you!'); route(); }; });
-  $$('[data-undo-nc]', pgEl).forEach(function (b) { b.onclick = async function () { await run('Saving…', async function () { must(await sb.from('no_concern').delete().eq('prog', pg0).eq('cutoff', b.dataset.undoNc).eq('owner', ownerKey())); }); route(); }; });
+  await page('Station Overview', (st.name || '') + ' · ' + PROGS[pg0], h);
 }
 
 /* ----- Admin Dashboard ----- */
 async function adminHome() {
   var rows = await fetchAll(function () { return sb.from('concerns').select('id,prog,seg,cutoff,status,station_id,user_id,updated_at,outcome,amount,reraise_count'); });
-  var nc = await fetchAll(function () { return sb.from('no_concern').select('prog,cutoff,owner'); });
-  var nho = (await sb.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'ho').eq('active', true)).count || 0;
-  var nst = S.stations.filter(function (s) { return s.active; }).length;
   var cnt = {}; rows.forEach(function (c) { cnt[c.status] = (cnt[c.status] || 0) + 1; });
   var ym = today().slice(0, 7), endM = rows.filter(function (c) { return c.status === 'Endorsed' && String(c.updated_at).slice(0, 7) === ym; });
   var rr = rows.filter(function (c) { return c.reraise_count && !isDone(c) && c.status !== 'Rejected'; }).length, waitHR = rows.filter(function (c) { return c.status === 'Endorsed' && !c.outcome; }).length;
@@ -390,17 +383,15 @@ async function adminHome() {
   var h = '<div class="kpis k5">' + kpi('To be validated', cnt.Submitted || 0, 'k-sub', '#/validate') + kpi('To be endorsed to HR', cnt.Validated || 0, 'k-val', '#/endorse') +
     kpi('Endorsed · waiting for HR', waitHR, 'k-end', '#/batches') + kpi('Re-raised · open', rr, 'k-ret', '#/all?rr=1') + kpi('Add-back this month', peso(addb), 'k-don', '#/batches') + '</div><div class="lanes three">';
   ALLPROGS.forEach(function (pg) {
-    var cur = openPeriods(pg, 4), show = cur.length ? cur : [pshift(pg, period(pg, today())[0], -1)];
+    var cur = openPeriods(pg), lastC = cutsFor(pg).slice().sort(function (a, b) { return b.start_d.localeCompare(a.start_d); })[0], show = cur.length ? cur : lastC ? [[lastC.start_d, lastC.end_d]] : [];
     h += '<section class="lane l-' + pg.toLowerCase() + '"><header class="lane-h"><div>' + pbadge(pg) + '<h2>' + e(pg === 'HO' ? 'Head-Office Employees' : PROGS[pg]) + '</h2><p>' + e(progDesc(pg)) + '</p></div><a class="btn sm ghost" href="#/deadlines?g=' + tgrp(pg) + '">Deadlines</a></header>';
+    if (!show.length) h += '<div class="cut closed"><div class="cut-h"><div><small>NO CUT-OFF YET</small><b>Not set</b></div></div><div class="row"><a class="btn sm red" href="#/deadlines?g=' + tgrp(pg) + '">Add a cut-off</a></div></div>';
     show.forEach(function (pp) {
       var dl = deadline(pg, pp[0]), open = isOpen(pg, pp[0]), inCut = rows.filter(function (c) { return c.prog === pg && c.cutoff === pp[0] && c.status !== 'Draft'; });
-      var tov = inCut.filter(function (c) { return c.status === 'Submitted'; }).length, who = {};
-      inCut.forEach(function (c) { who[pg === 'HO' ? 'U' + c.user_id : 'S' + c.station_id] = 1; });
-      nc.forEach(function (x) { if (x.prog === pg && x.cutoff === pp[0]) who[x.owner] = 1; });
-      var resp = Object.keys(who).length, tot = Math.max(pg === 'HO' ? nho : nst, 1), pct = Math.min(100, Math.round(resp / tot * 100));
+      var tov = inCut.filter(function (c) { return c.status === 'Submitted'; }).length, val = inCut.filter(function (c) { return c.status === 'Validated'; }).length;
       h += '<div class="cut ' + (open ? 'open' : 'closed') + '"><div class="cut-h"><div><small>' + (open ? 'OPEN FOR CONCERNS' : 'CLOSED') + '</small><b>' + e(plabel(pp[0], pp[1], true)) + '</b></div><span class="due ' + (open ? '' : 'over') + '">⏱ ' + e(dueText(dl)) + '</span></div>' +
-        '<div class="cut-m"><div><b>' + inCut.length + '</b><span>raised</span></div><div><b class="' + (tov ? 'hot' : '') + '">' + tov + '</b><span>to validate</span></div><div><b>' + resp + '/' + tot + '</b><span>' + (pg === 'HO' ? 'HO users' : 'stations') + ' replied</span></div></div>' +
-        '<div class="prog"><i style="width:' + pct + '%"></i></div><div class="row"><a class="btn sm" href="#/validate' + qs({ prog: pg, cut: pp[0] }) + '">Validate →</a><a class="btn sm ghost" href="#/deadlines' + qs({ g: tgrp(pg), cut: pp[0] }) + '">Who hasn’t replied</a></div></div>';
+        '<div class="cut-m"><div><b>' + inCut.length + '</b><span>raised</span></div><div><b class="' + (tov ? 'hot' : '') + '">' + tov + '</b><span>to validate</span></div><div><b>' + val + '</b><span>to endorse</span></div></div>' +
+        '<div class="row"><a class="btn sm" href="#/validate' + qs({ prog: pg, cut: pp[0] }) + '">Validate →</a><a class="btn sm ghost" href="#/endorse">Endorse</a></div></div>';
     });
     h += '</section>';
   });
@@ -501,7 +492,20 @@ PAGES.att = async function () {
   var af = $('#af', pg); if (af) { af.onsubmit = function (ev) { ev.preventDefault(); go('att', { w: af.w.value, q: af.q.value }); }; af.w.onchange = function () { af.requestSubmit(); }; }
 };
 
-/* ================= Raise a Concern (and edit) ================= */
+/* ================= Raise a Concern ================= */
+var OTHERS = /^others/i;
+async function stationEmployees(prog) {   // the station's Active List (+ names in HR attendance for CAPAREL)
+  var r = await Promise.all([fetchAll(function () { return sb.from('employees').select('emp_id,name,position,seg').eq('station_id', S.me.station_id).eq('seg', prog === 'CAP' ? 'CAPAREL' : 'SSCC').order('name'); }),
+    prog === 'CAP' ? fetchAll(function () { return sb.from('attendance').select('emp_id,name,position').eq('station_id', S.me.station_id); }) : Promise.resolve([])]);
+  var m = {}; r[0].forEach(function (x) { m[x.emp_id] = { id: x.emp_id, name: x.name, pos: x.position }; });
+  r[1].forEach(function (x) { if (!m[x.emp_id]) m[x.emp_id] = { id: x.emp_id, name: x.name, pos: x.position }; m[x.emp_id].hdi = 1; });
+  return Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+}
+function cutBanner(prog) {
+  var c = currentCut(prog);
+  return c ? '<div class="alert info cutban">Open cut-off for ' + e(PROGS[prog === 'HO' ? 'HO' : prog]) + ': <b>' + e(plabel(c[0], c[1], true)) + '</b> · ⏱ ' + e(dueText(deadline(prog, c[0]))) + '</div>'
+    : '<div class="alert warn cutban"><b>No cut-off is open right now.</b> The Payroll team opens it — you can raise concerns once it is open.</div>';
+}
 PAGES.raise = async function () {
   if (S.me.role === 'admin') return go('validate');
   var id = +S.q.id || 0, edit = null;
@@ -511,72 +515,69 @@ PAGES.raise = async function () {
     if (!canEdit(edit)) { flash(ERR.NOT_EDITABLE, 'bad'); return go('view', { id: id }); }
     if (edit.prog !== S.prog && S.me.role === 'station') { S.prog = edit.prog; try { sessionStorage.setItem('pc_prog', S.prog); } catch (x) {} }
   }
-  var prog = edit ? edit.prog : S.prog, isSC = prog !== 'HO', types = typesFor(prog);
-  if (edit && types.indexOf(edit.type) < 0) types = [edit.type].concat(types);
-  var V = { department: edit ? edit.department : '', emp_id: edit ? edit.emp_id : (S.q.emp || ''), emp_name: edit ? edit.emp_name : '', position: edit ? edit.position : '', type: edit ? edit.type : '' };
-  var ITEMS = edit ? itemsOf(edit).map(function (x) { return { d: x.d, desc: x.desc || '' }; }) : String(S.q.dates || '').split(',').filter(Boolean).map(function (d) { return { d: d, desc: '' }; });
-  if (!ITEMS.length) ITEMS.push({ d: '', desc: '' });
+  var prog = edit ? edit.prog : S.prog, isSC = prog !== 'HO', st = S.stById[S.me.station_id] || {};
+  // ----- step 0 (stations): every employee, each with a "Raise a Concern" button
+  if (isSC && !edit && !S.q.emp) {
+    var emps = await stationEmployees(prog);
+    var open = await myConcerns(function (q) { return q.not('status', 'in', '(Endorsed,Rejected)'); }), by = {}; open.forEach(function (c) { by[c.emp_id] = (by[c.emp_id] || 0) + 1; });
+    var h0 = cutBanner(prog) + '<p class="muted">All ' + e(PROGS[prog]) + ' employees of <b>' + e(st.name || '') + '</b>. Tap <b>Raise a Concern</b> beside the employee.</p>' +
+      '<div class="filters"><input class="inp" type="search" placeholder="Search name, ID or position…" data-filter="#elist"><span class="muted small">' + emps.length + ' employee(s)</span></div>' +
+      (emps.length ? '<div class="card flush"><div class="tw"><table class="t elist" id="elist"><thead><tr><th>#</th><th>Employee</th><th>Employee ID</th><th>Position</th><th class="c">Open concerns</th><th></th></tr></thead><tbody>' +
+        emps.map(function (x, i) { return '<tr><td>' + (i + 1) + '</td><td><b>' + e(x.name) + '</b>' + (x.hdi ? ' <span class="fl f-ok" title="HR attendance uploaded">HR attendance</span>' : '') + '</td><td class="mono">' + e(x.id) + '</td><td>' + e(x.pos) + '</td><td class="c">' + (by[x.id] ? '<a href="#/mine?q=' + encodeURIComponent(x.id) + '">' + by[x.id] + '</a>' : '—') + '</td><td class="nowrap"><a class="btn sm red" href="#/raise?emp=' + encodeURIComponent(x.id) + '">+ Raise a Concern</a></td></tr>'; }).join('') + '</tbody></table></div></div>'
+        : '<div class="empty">No ' + e(PROGS[prog]) + ' employee is listed for your station. Ask the Payroll team to update the Active List.</div>');
+    await page('Raise a Concern', (st.name || '') + ' · ' + PROGS[prog], h0);
+    return;
+  }
+  var types = typesFor(prog); if (edit && types.indexOf(edit.type) < 0) types = [edit.type].concat(types);
+  var EMP = null;
+  if (isSC) {
+    var list = await stationEmployees(prog), want = edit ? edit.emp_id : S.q.emp;
+    EMP = list.filter(function (x) { return x.id === want; })[0] || (edit ? { id: edit.emp_id, name: edit.emp_name, pos: edit.position } : null);
+    if (!EMP) { flash('That employee is not in your station’s list.', 'bad'); return go('raise'); }
+  }
+  function splitDesc(tag, desc) { desc = String(desc || ''); return desc.indexOf(tag + ' — ') === 0 ? desc.slice(tag.length + 3) : (desc === tag ? '' : (OTHERS.test(tag) ? desc : '')); }
+  var ITEMS = edit ? itemsOf(edit).map(function (x) { return { d: x.d, t: edit.type, sp: splitDesc(edit.type, x.desc) }; }) : String(S.q.dates || '').split(',').filter(Boolean).map(function (d) { return { d: d, t: '', sp: '' }; });
+  if (!ITEMS.length) ITEMS.push({ d: '', t: '', sp: '' });
   var depts = [];
   if (!isSC) { var dd = must(await sb.from('concerns').select('department').eq('seg', 'HO').neq('department', '').limit(1000)) || []; depts = Array.from(new Set(dd.map(function (x) { return x.department; }))).sort(); }
-  var ol = openPeriods(prog), st = S.stById[S.me.station_id] || {};
   var h = (edit && edit.status === 'Returned' ? '<div class="alert warn"><b>Returned by the Payroll team:</b> ' + e(edit.admin_note || '') + '</div>' : '') +
-    (edit ? '<div class="alert info">You are editing <b>' + ref(edit.id) + '</b>. What you change is saved in its history so the Payroll team can see the before and after.</div>' : '') +
-    '<div id="rerr"></div><form class="raise" id="raise">' +
-    '<div class="card"><div class="step-h"><span>1</span><div><h3>' + (isSC ? PROGS[prog] + ' employee' : 'Department and employee') + '</h3>' + (isSC ? '<p class="muted small">' + e(st.name || '') + '</p>' : '') + '</div></div><div class="fgrid">';
-  if (isSC) h += '<label class="span2">Employee<select class="inp" name="emp_id" id="emp_sel" required><option value="">Loading your station’s employees…</option></select><small class="hint" id="emp_hint"></small></label>';
-  else h += '<label class="span2">Department<input class="inp" name="department" list="depts" value="' + e(V.department) + '" placeholder="e.g. Accounting, HR, Operations" required></label><datalist id="depts">' + depts.map(function (d) { return '<option value="' + e(d) + '">'; }).join('') + '</datalist>' +
-    '<label class="span2">Employee full name<input class="inp" name="emp_name" value="' + e(V.emp_name) + '" placeholder="Last name, First name Middle name" required></label>' +
-    '<label>Employee ID<input class="inp" name="emp_id" value="' + e(V.emp_id) + '" inputmode="numeric" placeholder="e.g. 2026001234"></label><label>Position<input class="inp" name="position" value="' + e(V.position) + '" placeholder="e.g. Accounting Staff"></label>';
-  h += '</div></div>' +
-    '<div class="card"><div class="step-h"><span>2</span><div><h3>Kind of concern</h3></div></div><select class="inp" name="type" id="type" required><option value="">Pick the tagging…</option>' + types.map(function (t, i) { return '<option value="' + e(t) + '"' + (V.type === t ? ' selected' : '') + '>' + (i + 1) + '. ' + e(t) + '</option>'; }).join('') + '</select><small class="hint" id="type_hint"></small></div>' +
-    '<div class="card"><div class="step-h"><span>3</span><div><h3>Date and Description of Concern</h3><p class="muted small">One line per date. Add as many dates as needed — dates from an earlier cut-off are allowed.</p></div></div>' +
+    (edit ? '<div class="alert info">You are editing <b>' + ref(edit.id) + '</b>. What you change is saved in its history (before → after).</div>' : cutBanner(prog)) +
+    '<div id="rerr"></div><form class="raise" id="raise"><div class="card">';
+  if (isSC) h += '<div class="empcard"><div class="av">' + e((EMP.name || '?')[0].toUpperCase()) + '</div><div><h2>' + e(EMP.name) + '</h2><p class="muted">' + e([EMP.id, EMP.pos, st.name].filter(Boolean).join(' · ')) + '</p></div>' + (edit ? '' : '<a class="btn sm ghost" href="#/raise">Change employee</a>') + '</div>';
+  else h += '<div class="step-h"><span>1</span><div><h3>Department and employee</h3></div></div><div class="fgrid"><label class="span2">Department<input class="inp" name="department" list="depts" value="' + e(edit ? edit.department : '') + '" placeholder="e.g. Accounting, HR, Operations" required></label><datalist id="depts">' + depts.map(function (d) { return '<option value="' + e(d) + '">'; }).join('') + '</datalist>' +
+    '<label class="span2">Employee full name<input class="inp" name="emp_name" value="' + e(edit ? edit.emp_name : '') + '" placeholder="Last name, First name Middle name" required></label>' +
+    '<label>Employee ID<input class="inp" name="emp_id" value="' + e(edit ? edit.emp_id : '') + '" inputmode="numeric" placeholder="e.g. 2026001234"></label><label>Position<input class="inp" name="position" value="' + e(edit ? edit.position : '') + '" placeholder="e.g. Accounting Staff"></label></div>';
+  h += '</div><div class="card"><div class="step-h"><span>' + (isSC ? 1 : 2) + '</span><div><h3>Date and Description of Concern</h3><p class="muted small">Pick the date and its description (tagging). Tap <b>+ Add date</b> for more dates.</p></div></div>' +
     '<div class="drows" id="drows"></div><div class="row"><button type="button" class="btn" id="addrow">+ Add date</button><span class="muted small" id="cutinfo"></span></div></div>' +
     (prog === 'CAP' ? '<div class="card attsum hidden" id="attpanel"></div>' : '') +
-    '<div class="actbar"><a class="btn ghost" href="' + (edit ? '#/view?id=' + edit.id : '#/mine') + '">Cancel</a><button class="btn red big" type="submit">' + (edit ? (edit.status === 'Returned' ? 'Save & submit again →' : 'Save changes') : 'Submit concern →') + '</button></div></form>';
+    '<div class="actbar"><a class="btn ghost" href="' + (edit ? '#/view?id=' + edit.id : isSC ? '#/raise' : '#/mine') + '">Cancel</a><button class="btn red big" type="submit">' + (edit ? (edit.status === 'Returned' ? 'Save & submit again →' : 'Save changes') : 'Submit concern →') + '</button></div></form>';
   var pg = await page(edit ? 'Edit ' + ref(edit.id) : 'Raise a Concern', isSC ? (st.name || '') + ' · ' + PROGS[prog] : 'Head-Office Employees', h);
-  var form = $('#raise', pg), sel = $('#emp_sel', pg), panel = $('#attpanel', pg), box = $('#drows', pg), list = [], ATT = null, browse = '';
+  var form = $('#raise', pg), panel = $('#attpanel', pg), box = $('#drows', pg), ATT = null, browse = '';
 
-  // ----- date + description rows
-  function sync() { $$('.drow', box).forEach(function (r, i) { ITEMS[i] = { d: $('input[type=date]', r).value, desc: $('textarea', r).value }; }); }
+  // ----- Date + Description of Concern (tagging) rows
+  function sync() { $$('.drow', box).forEach(function (r, i) { ITEMS[i] = { d: $('input[type=date]', r).value, t: $('select', r).value, sp: $('.dr-sp input', r) ? $('.dr-sp input', r).value : (ITEMS[i] || {}).sp || '' }; }); }
   function dates() { return ITEMS.map(function (x) { return x.d; }).filter(Boolean).sort(); }
   function drawRows(focus) {
     box.innerHTML = ITEMS.map(function (x, i) {
-      var dd = x.d ? D(x.d) : null;
-      return '<div class="drow"><div class="dr-n">' + (i + 1) + '</div><label class="dr-d">Date<input class="inp" type="date" max="' + today() + '" value="' + e(x.d) + '" required><small>' + (dd ? DAYL[dd.getDay()] + (prog === 'CAP' ? ' · week ' + e(plabelOf('CAP', period('CAP', x.d)[0])) : '') : '&nbsp;') + '</small></label>' +
-        '<label class="dr-t">Description of Concern<textarea class="inp" rows="2" placeholder="' + e(descHint()) + '" required>' + e(x.desc) + '</textarea></label>' +
+      var dd = x.d ? D(x.d) : null, oth = OTHERS.test(x.t) && !/delivery/i.test(x.t);
+      return '<div class="drow v3"><div class="dr-n">' + (i + 1) + '</div><label class="dr-d">Date<input class="inp" type="date" max="' + today() + '" value="' + e(x.d) + '" required><small>' + (dd ? DAYL[dd.getDay()] : '&nbsp;') + '</small></label>' +
+        '<label class="dr-t">Description of Concern<select class="inp" required><option value="">Pick the description…</option>' + types.map(function (t, k) { return '<option value="' + e(t) + '"' + (x.t === t ? ' selected' : '') + '>' + (k + 1) + '. ' + e(t) + '</option>'; }).join('') + '</select>' +
+        (oth ? '<span class="dr-sp"><input class="inp" value="' + e(x.sp) + '" placeholder="Specify the concern" maxlength="200"></span>' : '') + '</label>' +
         '<button type="button" class="dr-x" data-rm="' + i + '" title="Remove this date" aria-label="Remove this date"' + (ITEMS.length < 2 ? ' disabled' : '') + '>×</button></div>';
     }).join('');
-    if (focus !== undefined) { var t = $$('.drow', box)[focus]; if (t) $(focus === 'd' ? 'input' : 'textarea', t).focus(); }
+    if (focus !== undefined) { var t = $$('.drow', box)[focus]; if (t) $('input', t).focus(); }
     info(); drawAtt();
   }
-  function descHint() { var t = $('#type', pg) ? $('#type', pg).value : ''; return /delivery/i.test(t) ? 'Delivery made on this date, e.g. Delivered 2 drums to Station 61, not paid.' : 'What happened on this date? e.g. Time in 6:03 AM, no time out. Schedule 6 AM – 2 PM. 8 hrs unpaid.'; }
   function info() {
-    var ds = dates(), el = $('#cutinfo', pg); if (!ds.length) { el.textContent = ''; return; }
-    var last = period(prog, ds[ds.length - 1]), cuts = {}; ds.forEach(function (d) { cuts[period(prog, d)[0]] = 1; });
-    var open = isOpen(prog, last[0]) || (edit && edit.status === 'Returned');
-    el.innerHTML = 'Goes to the <b>' + e(PROGS[prog]) + ' cut-off ' + e(plabel(last[0], last[1], true)) + '</b> · ' + (open ? '⏱ ' + e(dueText(deadline(prog, last[0]))) : '<b class="bad">deadline passed</b>') + (Object.keys(cuts).length > 1 ? ' · dates from ' + Object.keys(cuts).length + ' cut-offs' : '');
+    var el = $('#cutinfo', pg), tags = {}; ITEMS.forEach(function (x) { if (x.t) tags[x.t] = 1; }); var n = Object.keys(tags).length;
+    if (edit) { el.innerHTML = 'Cut-off <b>' + e(cperiod(edit, true)) + '</b>'; return; }
+    var c = currentCut(prog); el.innerHTML = (c ? 'Goes to the cut-off <b>' + e(plabel(c[0], c[1], true)) + '</b>' : '<b class="bad">No cut-off is open</b>') + (n > 1 ? ' · ' + n + ' descriptions → saved as ' + n + ' concerns' : '');
   }
   box.addEventListener('input', function () { sync(); info(); });
-  box.addEventListener('change', function (ev) { if (ev.target.type === 'date') { sync(); drawRows(); } });
-  box.addEventListener('click', function (ev) { var b = ev.target.closest('[data-rm]'); if (!b) return; sync(); ITEMS.splice(+b.dataset.rm, 1); if (!ITEMS.length) ITEMS.push({ d: '', desc: '' }); drawRows(); });
-  $('#addrow', pg).onclick = function () { sync(); ITEMS.push({ d: '', desc: '' }); drawRows(ITEMS.length - 1); var r = $$('.drow', box)[ITEMS.length - 1]; if (r) $('input', r).focus(); };
-  $('#type', pg).onchange = function () { var t = this.value; $('#type_hint', pg).textContent = /delivery/i.test(t) ? 'Unpaid Delivery Allowance: add one line for every delivery date.' : ''; $$('.drow textarea', box).forEach(function (x) { x.placeholder = descHint(); }); };
-  function addDate(d) { sync(); if (dates().indexOf(d) >= 0) { toast(md(d) + ' is already in the list.'); return; } var empty = ITEMS.filter(function (x) { return !x.d; })[0]; if (empty) empty.d = d; else ITEMS.push({ d: d, desc: '' }); drawRows(ITEMS.findIndex(function (x) { return x.d === d; })); }
-
-  // ----- employee dropdown
-  async function loadEmps() {
-    var r = await Promise.all([fetchAll(function () { return sb.from('employees').select('emp_id,name,position,seg').eq('station_id', S.me.station_id).eq('seg', prog === 'CAP' ? 'CAPAREL' : 'SSCC').order('name'); }),
-      prog === 'CAP' ? fetchAll(function () { return sb.from('attendance').select('emp_id,name,position').eq('station_id', S.me.station_id); }) : Promise.resolve([])]);
-    var m = {}; r[0].forEach(function (x) { m[x.emp_id] = { id: x.emp_id, name: x.name, pos: x.position }; });
-    r[1].forEach(function (x) { if (!m[x.emp_id]) m[x.emp_id] = { id: x.emp_id, name: x.name, pos: x.position }; m[x.emp_id].hdi = 1; });
-    if (edit && edit.emp_id && !m[edit.emp_id]) m[edit.emp_id] = { id: edit.emp_id, name: edit.emp_name, pos: edit.position };
-    list = Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return a.name.localeCompare(b.name); });
-    sel.innerHTML = '<option value="">' + (list.length ? 'Pick the ' + PROGS[prog] + ' employee… (' + list.length + ')' : 'No ' + PROGS[prog] + ' employee found for your station') + '</option>' +
-      list.map(function (x) { return '<option value="' + e(x.id) + '"' + (x.id === V.emp_id ? ' selected' : '') + '>' + e(x.name) + ' — ' + e(x.id) + (x.pos ? ' · ' + e(x.pos) : '') + (x.hdi ? '  ✓ HR attendance' : '') + '</option>'; }).join('');
-    $('#emp_hint', pg).textContent = prog === 'CAP' ? 'From your station’s Active List. “✓ HR attendance” = HR’s summary is uploaded; it shows under the dates.' : 'SSCC employees of your station from the Active List.';
-    pick();
-  }
-  function pick() { if (prog === 'CAP' && sel.value) loadAtt(sel.value); else if (panel) { panel.classList.add('hidden'); ATT = null; } }
+  box.addEventListener('change', function (ev) { sync(); if (ev.target.type === 'date' || ev.target.tagName === 'SELECT') drawRows(); });
+  box.addEventListener('click', function (ev) { var b = ev.target.closest('[data-rm]'); if (!b) return; sync(); ITEMS.splice(+b.dataset.rm, 1); if (!ITEMS.length) ITEMS.push({ d: '', t: '', sp: '' }); drawRows(); });
+  $('#addrow', pg).onclick = function () { sync(); var last = ITEMS[ITEMS.length - 1] || {}; ITEMS.push({ d: '', t: last.t || '', sp: '' }); drawRows(ITEMS.length - 1); };
+  function addDate(d) { sync(); if (dates().indexOf(d) >= 0) { toast(md(d) + ' is already in the list.'); return; } var empty = ITEMS.filter(function (x) { return !x.d; })[0], last = ITEMS[ITEMS.length - 1] || {}; if (empty) empty.d = d; else ITEMS.push({ d: d, t: last.t || '', sp: '' }); drawRows(ITEMS.findIndex(function (x) { return x.d === d; })); }
 
   // ----- HR attendance summary (all weeks that have a date of the concern)
   var INFO = ['company', 'employee', 'biometrics id', 'employee name', 'location', 'position title', 'date hired'], SUMK = ['work', 'late', 'ot', 'nd', 'ut', 'present', 'absent', 'halfday'];
@@ -588,7 +589,7 @@ PAGES.raise = async function () {
     var wk = {}; rows.forEach(function (r) { (wk[r.week] = wk[r.week] || []).push(r); });
     var ws = Object.keys(wk).sort().reverse(), meta = ws.length ? (must(await sb.from('att_weeks').select('week,week_end,head,file_name').in('week', ws)) || []) : [];
     var raised = {}; (must(await sb.from('concerns').select('id,dates,status').eq('emp_id', emp).eq('prog', 'CAP').neq('status', 'Rejected')) || []).forEach(function (c) { if (edit && c.id === edit.id) return; String(c.dates).split(',').forEach(function (d) { raised[d] = c; }); });
-    ATT = { weeks: ws.map(function (w) { var m = meta.filter(function (x) { return x.week === w; })[0] || {}; return { week: w, end: m.week_end || addDays(w, 6), head: m.head || [], file: m.file_name || '', rows: wk[w] }; }), raised: raised, name: (list.filter(function (x) { return x.id === emp; })[0] || {}).name || '' };
+    ATT = { weeks: ws.map(function (w) { var m = meta.filter(function (x) { return x.week === w; })[0] || {}; return { week: w, end: m.week_end || addDays(w, 6), head: m.head || [], file: m.file_name || '', rows: wk[w] }; }), raised: raised, name: EMP ? EMP.name : '' };
     browse = ''; drawAtt();
   }
   function weekTable(W, ds) {
@@ -622,42 +623,43 @@ PAGES.raise = async function () {
     panel.innerHTML = x + show.map(function (W) { return weekTable(W, ds); }).join('');
     $('#wkpick', panel).onchange = function () { browse = this.value; drawAtt(); };
   }
-  if (panel) panel.addEventListener('click', function (ev) { var tr = ev.target.closest('tr.can'); if (!tr) return; var d = tr.dataset.d; sync(); if (dates().indexOf(d) >= 0) { ITEMS = ITEMS.filter(function (z) { return z.d !== d; }); if (!ITEMS.length) ITEMS.push({ d: '', desc: '' }); drawRows(); } else addDate(d); });
-  if (sel) { sel.addEventListener('change', pick); loadEmps(); }
-  drawRows(); $('#type', pg).onchange();
+  if (panel) panel.addEventListener('click', function (ev) { var tr = ev.target.closest('tr.can'); if (!tr) return; var d = tr.dataset.d; sync(); if (dates().indexOf(d) >= 0) { ITEMS = ITEMS.filter(function (z) { return z.d !== d; }); if (!ITEMS.length) ITEMS.push({ d: '', t: '', sp: '' }); drawRows(); } else addDate(d); });
+  if (panel && EMP) loadAtt(EMP.id);
+  drawRows();
 
-  // ----- save
+  // ----- save: one concern per description (tagging)
   form.onsubmit = async function (ev) {
     ev.preventDefault(); sync();
-    var f = form, errs = [], emp = null, ds = dates(), items = ITEMS.filter(function (x) { return x.d || x.desc.trim(); });
-    if (isSC) { emp = list.filter(function (x) { return x.id === sel.value; })[0]; if (!emp) errs.push('Pick the employee from the list.'); }
-    else { if (!f.department.value.trim()) errs.push('Type the department.'); if (f.emp_name.value.trim().length < 3) errs.push('Type the employee’s full name.'); }
-    if (!f.type.value) errs.push('Pick the kind of concern.');
-    if (!items.length) errs.push('Add at least one date of concern.');
-    items.forEach(function (x, i) { if (!x.d) errs.push('Line ' + (i + 1) + ': pick the date.'); else if (x.d > today()) errs.push('Line ' + (i + 1) + ': ' + md(x.d) + ' has not happened yet.'); if (x.desc.trim().length < 3) errs.push('Line ' + (i + 1) + ': write the description of concern.'); });
-    if (ds.length !== new Set(ds).size) errs.push('The same date is listed twice. Keep one line per date.');
-    if (ds.length) { var last = period(prog, ds[ds.length - 1]); if (!isOpen(prog, last[0]) && !(edit && edit.status === 'Returned')) errs.push('The deadline for the ' + PROGS[prog] + ' cut-off ' + plabel(last[0], last[1], true) + ' has passed. Ask the Payroll team if it can be extended.'); }
-    var base = { seg: isSC ? 'SC' : 'HO', prog: prog, station_id: isSC ? S.me.station_id : null, department: isSC ? '' : f.department.value.trim(), emp_id: isSC ? (emp ? emp.id : '') : f.emp_id.value.trim(),
-      emp_name: isSC ? (emp ? emp.name : '') : f.emp_name.value.trim(), position: isSC ? ((emp && emp.pos) || '') : f.position.value.trim(), type: f.type.value };
+    var f = form, errs = [], items = ITEMS.filter(function (x) { return x.d || x.t; }), ds = items.map(function (x) { return x.d; }).filter(Boolean);
+    if (!isSC) { if (!f.department.value.trim()) errs.push('Type the department.'); if (f.emp_name.value.trim().length < 3) errs.push('Type the employee’s full name.'); }
+    if (!items.length) errs.push('Add at least one date.');
+    items.forEach(function (x, i) { if (!x.d) errs.push('Line ' + (i + 1) + ': pick the date.'); else if (x.d > today()) errs.push('Line ' + (i + 1) + ': ' + md(x.d) + ' has not happened yet.'); if (!x.t) errs.push('Line ' + (i + 1) + ': pick the description of concern.'); else if (OTHERS.test(x.t) && !/delivery/i.test(x.t) && x.sp.trim().length < 3) errs.push('Line ' + (i + 1) + ': specify the concern for “' + x.t + '”.'); });
+    var seen = {}; items.forEach(function (x) { var k = x.d + '|' + x.t; if (x.d && x.t && seen[k]) errs.push(md(x.d) + ' is listed twice with the same description.'); seen[k] = 1; });
+    if (!edit && !currentCut(prog)) errs.push(ERR.NO_OPEN_CUTOFF);
+    var base = { seg: isSC ? 'SC' : 'HO', prog: prog, station_id: isSC ? S.me.station_id : null, department: isSC ? '' : f.department.value.trim(), emp_id: isSC ? EMP.id : f.emp_id.value.trim(),
+      emp_name: isSC ? EMP.name : f.emp_name.value.trim(), position: isSC ? (EMP.pos || '') : f.position.value.trim() };
+    var groups = {}; items.forEach(function (x) { if (x.t) (groups[x.t] = groups[x.t] || []).push(x); });
+    var tags = Object.keys(groups);
     if (!errs.length) {
-      var same = must(await sb.from('concerns').select('id,dates').eq('prog', prog).eq('type', base.type).neq('status', 'Rejected').eq(base.emp_id ? 'emp_id' : 'emp_name', base.emp_id || base.emp_name)) || [];
-      ds.forEach(function (d) { var hit = same.filter(function (c) { return (!edit || c.id !== edit.id) && String(c.dates).split(',').indexOf(d) >= 0; })[0]; if (hit) errs.push(md(d) + ' is already raised for this employee and kind of concern in ' + ref(hit.id) + '. Re-raise ' + ref(hit.id) + ' instead, or remove the date.'); });
+      var same = must(await sb.from('concerns').select('id,dates,type').eq('prog', prog).in('type', tags).neq('status', 'Rejected').eq(base.emp_id ? 'emp_id' : 'emp_name', base.emp_id || base.emp_name)) || [];
+      tags.forEach(function (t) { groups[t].forEach(function (x) { var hit = same.filter(function (c) { return c.type === t && (!edit || c.id !== edit.id) && String(c.dates).split(',').indexOf(x.d) >= 0; })[0]; if (hit) errs.push(md(x.d) + ' · ' + t + ' is already raised in ' + ref(hit.id) + '. Re-raise ' + ref(hit.id) + ' instead, or remove the date.'); }); });
     }
     if (errs.length) { $('#rerr', pg).innerHTML = '<div class="alert bad"><b>Please fix:</b><ul>' + errs.map(function (x) { return '<li>' + e(x) + '</li>'; }).join('') + '</ul></div>'; window.scrollTo(0, 0); return; }
-    items = items.map(function (x) { return { d: x.d, desc: x.desc.trim() }; }).sort(function (a, b) { return a.d.localeCompare(b.d); });
-    var lastP = period(prog, ds[ds.length - 1]);
-    var row = Object.assign({}, base, { items: items, dates: ds.join(','), concern_date: ds[0], cutoff: lastP[0], cutoff_end: lastP[1],
-      details: items.map(function (x) { return md(x.d) + ': ' + x.desc; }).join('\n'), company: isSC ? (st.company || '') : 'Head Office', status: 'Submitted' });
-    var cid;
+    var company = isSC ? (st.company || '') : 'Head Office', ids = [];
     try {
       busy(true, 'Saving…');
-      if (isSC) { var ec = must(await sb.from('employees').select('company').eq('emp_id', base.emp_id).maybeSingle()); if (ec && ec.company) row.company = ec.company; }
-      if (edit) { must(await sb.from('concerns').update(row).eq('id', edit.id)); cid = edit.id; if (edit.status !== 'Submitted') await logAct(cid, edit.status === 'Returned' ? 'Fixed and submitted again' : 'Submitted'); }
-      else { cid = must(await sb.from('concerns').insert(row).select('id').single()).id; await logAct(cid, 'Raised and submitted'); }
-    } catch (er) { busy(false); $('#rerr', pg).innerHTML = '<div class="alert bad">' + e(errText(er)) + '</div>'; window.scrollTo(0, 0); return; }
+      if (isSC) { var ec = must(await sb.from('employees').select('company').eq('emp_id', base.emp_id).maybeSingle()); if (ec && ec.company) company = ec.company; }
+      var mainTag = edit ? (groups[edit.type] ? edit.type : tags[0]) : null;
+      for (var g = 0; g < tags.length; g++) {
+        var t = tags[g], its = groups[t].map(function (x) { return { d: x.d, desc: t + (x.sp.trim() ? ' — ' + x.sp.trim() : '') }; }).sort(function (a, b) { return a.d.localeCompare(b.d); }), dl = its.map(function (x) { return x.d; });
+        var row = Object.assign({}, base, { type: t, items: its, dates: dl.join(','), concern_date: dl[0], details: its.map(function (x) { return md(x.d) + ': ' + x.desc; }).join('\n'), company: company, status: 'Submitted' });
+        if (edit && t === mainTag) { must(await sb.from('concerns').update(row).eq('id', edit.id)); ids.push(edit.id); if (edit.status !== 'Submitted') await logAct(edit.id, edit.status === 'Returned' ? 'Fixed and submitted again' : 'Submitted'); }
+        else { var cc = currentCut(prog) || [edit.cutoff, edit.cutoff_end]; row.cutoff = cc[0]; row.cutoff_end = cc[1]; var nid = must(await sb.from('concerns').insert(row).select('id').single()).id; ids.push(nid); await logAct(nid, 'Raised and submitted', edit ? 'Split from ' + ref(edit.id) : null); }
+      }
+    } catch (er) { busy(false); $('#rerr', pg).innerHTML = '<div class="alert bad">' + e(errText(er)) + (ids.length ? '<br>Saved so far: ' + ids.map(ref).join(', ') : '') + '</div>'; window.scrollTo(0, 0); return; }
     busy(false);
-    flash(edit ? '✓ ' + ref(cid) + ' saved. Your changes are in its history.' : '✓ Submitted to the Payroll team: <b>' + ref(cid) + '</b> · ' + items.length + ' date(s). <a href="#/raise">Raise another →</a>');
-    go('view', { id: cid });
+    flash(edit ? '✓ ' + ref(edit.id) + ' saved. Your changes are in its history.' + (ids.length > 1 ? ' New: ' + ids.slice(1).map(ref).join(', ') + '.' : '') : '✓ Submitted to the Payroll team: <b>' + ids.map(ref).join(', ') + '</b>' + (ids.length > 1 ? ' (one per description)' : '') + '. <a href="#/raise">Raise another →</a>');
+    go('view', { id: ids[0] });
   };
 };
 
@@ -692,7 +694,7 @@ PAGES.view = async function () {
   var h = '<div class="vtop"><div>' + badge(c.status) + ' ' + obadge(c.outcome) + rrbadge(c) + '</div><div class="row">' + (admin && S.q.q ? '<span class="muted small">' + queue + ' left to validate</span>' : '') + '<a class="btn sm ghost" href="javascript:history.back()">← Back</a></div></div><div class="vgrid"><div>' +
     '<div class="card"><div class="emp"><div class="av">' + e((c.emp_name || '?')[0].toUpperCase()) + '</div><div><h2>' + e(c.emp_name) + '</h2><p class="muted">' + e([c.emp_id ? 'ID ' + c.emp_id : '', c.position].filter(Boolean).join(' · ')) + '</p></div></div><dl class="facts">' +
     '<div><dt>' + (c.seg === 'SC' ? 'Station' : 'Department') + '</dt><dd>' + e(place(c)) + '</dd></div><div><dt>Company</dt><dd>' + e(c.company) + '</dd></div>' +
-    '<div><dt>Payroll cut-off</dt><dd>' + pbadge(c.prog) + ' ' + e(cperiod(c, true)) + (Object.keys(cuts).length > 1 ? '<small>dates from ' + Object.keys(cuts).length + ' cut-offs</small>' : '') + '</dd></div><div><dt>Raised</dt><dd>' + e(c.submitted_at ? dtime(c.submitted_at) : 'Not yet submitted') + '</dd></div>' +
+    '<div><dt>Payroll cut-off</dt><dd>' + pbadge(c.prog) + ' ' + e(cperiod(c, true)) + '</dd></div><div><dt>Raised</dt><dd>' + e(c.submitted_at ? dtime(c.submitted_at) : 'Not yet submitted') + '</dd></div>' +
     '<div class="wide"><dt>Kind of concern</dt><dd><b>' + e(c.final_type || c.type) + '</b>' + (c.final_type && c.final_type !== c.type ? '<br><small class="chg">Raised as “' + e(c.type) + '” — corrected by the Payroll team</small>' : '') + '</dd></div></dl>' +
     '<div class="tw"><table class="t ditems"><thead><tr><th>#</th><th>Date</th><th>Description of Concern</th></tr></thead><tbody>' + it.map(function (x, i) { var d = D(x.d); return '<tr><td>' + (i + 1) + '</td><td class="nowrap"><b>' + DAY[d.getDay()] + ', ' + e(mdy(x.d)) + '</b></td><td>' + e(x.desc || '') + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
   if (att.length) {
@@ -894,53 +896,32 @@ PAGES.batch = async function () {
 /* ================= Cut-offs & deadlines ================= */
 function toLocalInput(d) { return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + 'T' + p2(d.getHours()) + ':' + p2(d.getMinutes()); }
 PAGES.deadlines = async function () {
-  var g = DLGROUPS[S.q.g] ? S.q.g : (S.q.prog && S.q.prog !== 'CAP' ? 'SH' : 'CAP'), progs = DLGROUPS[g], prog = progs[0], now = period(prog, today()), list = [];
-  for (var i = 3; i >= -6; i--) list.push(pshift(prog, now[0], i));
-  var cut = S.q.cut; if (!cut) { var op = openPeriods(prog, 4); cut = op.length ? op[op.length - 1][0] : pshift(prog, now[0], -1)[0]; }
-  var pc = period(prog, cut);
-  var rows = await fetchAll(function () { return sb.from('concerns').select('prog,cutoff,status,station_id,user_id').in('prog', progs).neq('status', 'Draft'); });
-  var nc = await fetchAll(function () { return sb.from('no_concern').select('*').in('prog', progs); });
-  var hoUsers = g === 'SH' ? (must(await sb.from('profiles').select('id,name,email').eq('role', 'ho').eq('active', true).order('name')) || []) : [];
-  var key = function (c) { return c.prog === 'HO' ? 'U' + c.user_id : 'S' + c.station_id; };
-  function replied(start) { var w = {}; rows.forEach(function (c) { if (c.cutoff === start) w[key(c)] = 1; }); nc.forEach(function (x) { if (x.cutoff === start) w[x.owner] = 1; }); return w; }
-  var who = S.stations.filter(function (s) { return s.active; }).map(function (s) { return { k: 'S' + s.id, label: s.name, sub: (g === 'SH' ? 'SSCC · ' : '') + s.grp }; }).concat(hoUsers.map(function (u) { return { k: 'U' + u.id, label: u.name || userLabel(u.email), sub: 'Head Office · ' + userLabel(u.email) }; }));
-  who.forEach(function (w) { w.n = rows.filter(function (c) { return c.cutoff === cut && key(c) === w.k; }).length; w.nc = nc.filter(function (x) { return x.cutoff === cut && x.owner === w.k; })[0]; w.state = w.n ? 'sent' : (w.nc ? 'nc' : 'none'); });
-  var rep = who.filter(function (w) { return w.state !== 'none'; }).length, days = S.set['dl_days_' + prog] || '2', tm = S.set['dl_time_' + prog] || '17:00', exEnd = D(now[1]); exEnd.setDate(exEnd.getDate() + (+days)); var t = tm.split(':'); exEnd.setHours(+t[0], +t[1]);
-  var sm = semi();
-  var h = '<div class="segtabs big"><a href="#/deadlines?g=CAP" class="' + (g === 'CAP' ? 'on' : '') + '">CAPAREL <small>weekly · Sun – Sat</small></a><a href="#/deadlines?g=SH" class="' + (g === 'SH' ? 'on' : '') + '">SSCC &amp; Head-Office Employees <small>' + e(semiText()) + '</small></a></div><div class="grid2">' +
-    '<div class="card"><h3>Default deadline · ' + e(DLGROUP_NAME[g]) + '</h3><p class="muted small">Used for every cut-off that has no deadline of its own below.</p><form class="dlrule" id="rule"><input class="inp sm" type="number" name="days" min="0" max="60" value="' + e(days) + '"> <span>day(s) after the cut-off ends, at</span> <input class="inp sm" type="time" name="time" value="' + e(tm) + '"> <button class="btn sm red">Save</button></form>' +
-    '<p class="muted small">Example: cut-off ' + e(plabel(now[0], now[1])) + ' → deadline <b>' + e(tshort(exEnd)) + '</b>.</p></div>' +
-    (g === 'SH' ? '<div class="card"><h3>Twice-a-month cut-off days</h3><p class="muted small">For SSCC and Head-Office Employees. Now: <b>' + e(semiText()) + '</b> of the next month.</p><form class="dlrule" id="semi"><span>From the</span> <input class="inp sm" type="number" name="a" min="1" max="18" value="' + sm[0] + '"> <span>and from the</span> <input class="inp sm" type="number" name="b" min="11" max="28" value="' + sm[1] + '"> <button class="btn sm">Save</button></form></div>'
-      : '<div class="card"><h3>CAPAREL weekly cut-off</h3><p class="muted small">Sunday to Saturday, the same as HR’s Attendance Processed. Upload it every week in <a href="#/attupload">HR Attendance Summary</a> so stations see it when they raise a concern.</p></div>') + '</div>' +
-    '<div class="card flush"><div class="ch pad"><h3>' + e(DLGROUP_NAME[g]) + ' cut-offs</h3><button class="btn red sm" type="button" id="savedl">Save deadlines</button></div><div class="tw"><table class="t dl"><thead><tr><th>Cut-off</th><th>Deadline to raise</th><th>Status</th><th class="c">Raised</th><th class="c">Replied</th><th></th></tr></thead><tbody>' +
-    list.map(function (pp) {
-      var own = S.dl[prog + '|' + pp[0]], dl = deadline(prog, pp[0]), started = pp[0] <= today(), open = started && isOpen(prog, pp[0]), sub = rows.filter(function (c) { return c.cutoff === pp[0]; }).length, rp = Object.keys(replied(pp[0])).length;
-      return '<tr class="' + (pp[0] === now[0] ? 'curr ' : '') + (pp[0] === cut ? 'sel' : '') + '"><td><b>' + e(plabel(pp[0], pp[1], true)) + '</b>' + (pp[0] === now[0] ? '<small>this cut-off</small>' : '') + '</td>' +
-        '<td><input class="inp sm" type="datetime-local" data-cut="' + pp[0] + '" value="' + (own ? toLocalInput(new Date(own)) : '') + '"><small>' + (own ? 'Set by you' : 'Default: ' + e(dl ? tshort(dl) : 'none')) + '</small></td>' +
-        '<td>' + (!started ? '<span class="badge b-draft">Upcoming</span>' : open ? '<span class="badge b-validated">Open</span><small>' + e(dueText(dl)) + '</small>' : '<span class="badge b-rejected">Closed</span>') + '</td><td class="c" data-l="Raised ">' + sub + '</td><td class="c" data-l="Replied ">' + rp + '/' + who.length + '</td>' +
-        '<td class="nowrap"><a class="btn sm ghost" href="#/deadlines' + qs({ g: g, cut: pp[0] }) + '">Who replied</a>' + (own ? ' <button class="btn sm ghost" type="button" data-reset="' + pp[0] + '">Use default</button>' : '') + '</td></tr>';
-    }).join('') + '</tbody></table></div><p class="muted small pad">To extend a closed cut-off, type a later date and time, then Save deadlines. Clear a field to go back to the default.' + (g === 'SH' ? ' The same deadline applies to SSCC and Head-Office Employees.' : '') + '</p></div>' +
-    '<form class="card dlrule" id="other"><b>Older cut-off?</b> <span>Any date in it</span> <input class="inp sm" type="date" name="day" max="' + today() + '" required> <span>→ open until</span> <input class="inp sm" type="datetime-local" name="until" required> <button class="btn sm">Set deadline</button></form>' +
-    '<div class="card" id="who"><div class="ch"><h3>Who replied · ' + e(plabel(pc[0], pc[1], true)) + '</h3><span class="muted">' + rep + '/' + who.length + ' replied</span></div><div class="prog big"><i style="width:' + (who.length ? Math.round(rep / who.length * 100) : 0) + '%"></i></div>' +
-    '<div class="segtabs" id="wtabs"><a href="#" class="on" data-w="none">Not yet <small>' + (who.length - rep) + '</small></a><a href="#" data-w="sent">With concerns <small>' + who.filter(function (w) { return w.state === 'sent'; }).length + '</small></a><a href="#" data-w="nc">No concern <small>' + who.filter(function (w) { return w.state === 'nc'; }).length + '</small></a></div>' +
-    '<ul class="wholist">' + who.map(function (w) { return '<li data-k="' + w.state + '"' + (w.state === 'none' ? '' : ' hidden') + '><b>' + e(w.label) + '</b><small>' + e(w.sub) + '</small><span>' + (w.n ? w.n + ' raised' : w.nc ? 'No concern · ' + e(dtime(w.nc.at)) : 'No reply yet') + '</span></li>'; }).join('') + '</ul></div>';
-  var pg = await page('Cut-offs & Deadlines', 'You set until when concerns can be raised', h);
-  async function reload() { await loadBasics(); route(); }
-  $('#rule', pg).onsubmit = async function (ev) { ev.preventDefault(); var f = ev.target, up = []; progs.forEach(function (p0) { up.push({ k: 'dl_days_' + p0, v: String(Math.max(0, Math.min(60, +f.days.value || 0))) }, { k: 'dl_time_' + p0, v: f.time.value || '17:00' }); }); await run('Saving…', async function () { must(await sb.from('settings').upsert(up)); }); flash('Default deadline for ' + e(DLGROUP_NAME[g]) + ' saved.'); reload(); };
-  var se = $('#semi', pg); if (se) se.onsubmit = async function (ev) { ev.preventDefault(); var a = +se.a.value, b = +se.b.value; if (a < 1 || b > 28 || b - a < 10) return toast('Use a first day between 1 and 18 and a second day at least 10 days later (max 28).', true); if (!confirm('Change the cut-off days? Concerns already raised keep their cut-off.')) return; await run('Saving…', async function () { must(await sb.from('settings').upsert([{ k: 'semi_a', v: String(a) }, { k: 'semi_b', v: String(b) }])); }); flash('Twice-a-month cut-offs updated.'); reload(); };
-  $('#savedl', pg).onclick = async function () {
-    await run('Saving…', async function () { var ins = $$('input[data-cut]', pg);
-      for (var i = 0; i < ins.length; i++) { var c0 = ins[i].dataset.cut, v = ins[i].value, had = S.dl[prog + '|' + c0];
-        if (!v) { if (had) must(await sb.from('deadlines').delete().in('prog', progs).eq('cutoff', c0)); continue; }
-        if (had && new Date(had).getTime() === new Date(v).getTime()) continue;
-        must(await sb.from('deadlines').upsert(progs.map(function (p0) { return { prog: p0, cutoff: c0, deadline: new Date(v).toISOString(), updated_by: S.me.id }; }))); } });
-    flash('Deadlines saved.'); reload();
-  };
-  $$('[data-reset]', pg).forEach(function (b) { b.onclick = async function () { await run('Saving…', async function () { must(await sb.from('deadlines').delete().in('prog', progs).eq('cutoff', b.dataset.reset)); }); reload(); }; });
-  $('#other', pg).onsubmit = async function (ev) { ev.preventDefault(); var f = ev.target, pp = period(prog, f.day.value), t2 = new Date(f.until.value);
-    await run('Saving…', async function () { must(await sb.from('deadlines').upsert(progs.map(function (p0) { return { prog: p0, cutoff: pp[0], deadline: t2.toISOString(), updated_by: S.me.id }; }))); });
-    flash('Deadline for ' + e(DLGROUP_NAME[g]) + ' ' + e(plabel(pp[0], pp[1], true)) + ' set to ' + e(tshort(t2)) + '.'); await loadBasics(); go('deadlines', { g: g, cut: pp[0] }); };
-  $$('#wtabs a', pg).forEach(function (a) { a.onclick = function (ev) { ev.preventDefault(); $$('#wtabs a', pg).forEach(function (x) { x.classList.remove('on'); }); a.classList.add('on'); $$('.wholist li', pg).forEach(function (li) { li.hidden = li.dataset.k !== a.dataset.w; }); }; });
+  var g = DLGROUPS[S.q.g] ? S.q.g : 'CAP', cuts = (S.cuts || []).filter(function (c) { return c.grp === g; }).sort(function (a, b) { return b.start_d.localeCompare(a.start_d); });
+  var rows = await fetchAll(function () { return sb.from('concerns').select('prog,cutoff').in('prog', DLGROUPS[g]); }), cnt = {}; rows.forEach(function (c) { cnt[c.cutoff] = (cnt[c.cutoff] || 0) + 1; });
+  function stat(c) { var n = Date.now(), o = new Date(c.opens_at).getTime(), x = new Date(c.closes_at).getTime(); return n < o ? ['b-draft', 'Opens later'] : n <= x ? ['b-validated', 'Open now'] : ['b-rejected', 'Closed']; }
+  var open = cuts.filter(cutOpenNow);
+  var h = '<div class="segtabs big"><a href="#/deadlines?g=CAP" class="' + (g === 'CAP' ? 'on' : '') + '">CAPAREL</a><a href="#/deadlines?g=SH" class="' + (g === 'SH' ? 'on' : '') + '">SSCC &amp; Head-Office Employees</a></div>' +
+    '<div class="alert ' + (open.length ? 'ok' : 'warn') + '">' + (open.length ? 'Open now for ' + e(DLGROUP_NAME[g]) + ': <b>' + open.map(function (c) { return e(plabel(c.start_d, c.end_d, true)) + '</b> until <b>' + e(tshort(new Date(c.closes_at))); }).join('</b>; <b>') + '</b>. New concerns go to this cut-off.' : '<b>No cut-off is open for ' + e(DLGROUP_NAME[g]) + '.</b> Stations' + (g === 'SH' ? ' and Head-Office users' : '') + ' cannot raise concerns until you open one below.') + '</div>' +
+    '<form class="card" id="nc"><h3>+ Add a cut-off · ' + e(DLGROUP_NAME[g]) + '</h3><p class="muted small">You decide the cut-off and when raising opens and closes.</p><div class="cutform">' +
+    '<label>Cut-off from<input class="inp" type="date" name="s" required></label><label>Cut-off to<input class="inp" type="date" name="e" required></label>' +
+    '<label>Open for concerns from<input class="inp" type="datetime-local" name="o" value="' + toLocalInput(new Date()) + '" required></label><label>Deadline (closes)<input class="inp" type="datetime-local" name="c" required></label><button class="btn red">Add cut-off</button></div></form>' +
+    '<div class="card flush"><div class="ch pad"><h3>' + e(DLGROUP_NAME[g]) + ' cut-offs</h3><span class="muted small">' + cuts.length + ' set</span></div>' +
+    (cuts.length ? '<div class="tw"><table class="t dl"><thead><tr><th>Cut-off from</th><th>Cut-off to</th><th>Opens</th><th>Deadline (closes)</th><th>Status</th><th class="c">Raised</th><th></th></tr></thead><tbody>' +
+      cuts.map(function (c) { var st = stat(c); return '<tr data-id="' + c.id + '"><td><input class="inp sm" type="date" name="s" value="' + c.start_d + '"></td><td><input class="inp sm" type="date" name="e" value="' + c.end_d + '"></td><td><input class="inp sm" type="datetime-local" name="o" value="' + toLocalInput(new Date(c.opens_at)) + '"></td><td><input class="inp sm" type="datetime-local" name="c" value="' + toLocalInput(new Date(c.closes_at)) + '"></td>' +
+        '<td><span class="badge ' + st[0] + '">' + st[1] + '</span></td><td class="c" data-l="Raised ">' + (cnt[c.start_d] || 0) + '</td><td class="nowrap"><button class="btn sm" type="button" data-save="' + c.id + '">Save</button> ' + (cnt[c.start_d] ? '' : '<button class="btn sm ghost danger" type="button" data-del="' + c.id + '">Delete</button>') + (st[1] === 'Open now' ? ' <button class="btn sm ghost" type="button" data-close="' + c.id + '">Close now</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>'
+      : '<div class="empty">No cut-off yet. Add the first one above.</div>') + '</div>';
+  var pg = await page('Cut-offs & Deadlines', 'Set by hand: the cut-off, when it opens and when it closes', h);
+  function vals(el) { return { s: $('[name=s]', el).value, e: $('[name=e]', el).value, o: $('[name=o]', el).value, c: $('[name=c]', el).value }; }
+  function check(v) { if (!v.s || !v.e || !v.o || !v.c) return 'Fill in all four fields.'; if (v.e < v.s) return 'The cut-off “to” date is before the “from” date.'; if (new Date(v.c) <= new Date(v.o)) return 'The deadline must be after the opening time.'; return ''; }
+  async function done(msg) { await loadBasics(); flash(msg); route(); }
+  $('#nc', pg).onsubmit = async function (ev) { ev.preventDefault(); var v = vals(ev.target), bad = check(v); if (bad) return toast(bad, true);
+    if (cuts.some(function (c) { return c.start_d === v.s; })) return toast('A cut-off starting ' + md(v.s) + ' already exists. Edit it in the list.', true);
+    try { await run('Saving…', async function () { must(await sb.from('cutoffs').insert({ grp: g, start_d: v.s, end_d: v.e, opens_at: new Date(v.o).toISOString(), closes_at: new Date(v.c).toISOString() })); }); done('Cut-off ' + e(plabel(v.s, v.e, true)) + ' added.'); } catch (er) {} };
+  $$('[data-save]', pg).forEach(function (b) { b.onclick = async function () { var tr = b.closest('tr'), v = vals(tr), bad = check(v), c0 = cuts.filter(function (c) { return c.id === +b.dataset.save; })[0]; if (bad) return toast(bad, true);
+    if (cnt[c0.start_d] && v.s !== c0.start_d) return toast('Concerns are already filed in this cut-off, so its start date cannot change. You can still change the end date and the times.', true);
+    try { await run('Saving…', async function () { must(await sb.from('cutoffs').update({ start_d: v.s, end_d: v.e, opens_at: new Date(v.o).toISOString(), closes_at: new Date(v.c).toISOString() }).eq('id', c0.id)); }); done('Cut-off saved.'); } catch (er) {} }; });
+  $$('[data-del]', pg).forEach(function (b) { b.onclick = async function () { if (!confirm('Delete this cut-off?')) return; try { await run('Deleting…', async function () { must(await sb.from('cutoffs').delete().eq('id', +b.dataset.del)); }); done('Cut-off deleted.'); } catch (er) {} }; });
+  $$('[data-close]', pg).forEach(function (b) { b.onclick = async function () { if (!confirm('Close this cut-off now? Stations can no longer raise concerns in it.')) return; try { await run('Saving…', async function () { must(await sb.from('cutoffs').update({ closes_at: new Date().toISOString() }).eq('id', +b.dataset.close)); }); done('Cut-off closed.'); } catch (er) {} }; });
 };
 
 /* ================= Attendance processed (upload) ================= */
