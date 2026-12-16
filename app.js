@@ -12,7 +12,7 @@ var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct',
 var ERR = {
   DEADLINE_PASSED: 'The deadline for this cut-off has passed. Ask the Payroll team if it can be extended.',
   EMPLOYEE_NOT_IN_STATION: 'Pick the employee from your station’s list.', LOCKED: 'This concern can no longer be changed.',
-  FUTURE_DATE: 'One of the dates has not happened yet.', DATES_IN_TWO_CUTOFFS: 'The dates are in two different cut-offs.',
+  FUTURE_DATE: 'One of the dates has not happened yet.', DATES_IN_TWO_CUTOFFS: 'The dates are in two different payroll cut-offs. Raise them separately.',
   NO_STATION: 'Pick the station.', NO_DATES: 'Add at least one date.', BAD_STATUS: 'That change is not allowed.', NOT_ALLOWED: 'You are not allowed to do that.',
   INVITE_INVALID: 'The email or invite code is not right, or the code was already used.', 'Database error saving new user': 'The email or invite code is not right, or the code was already used.',
   'Invalid login credentials': 'Wrong email/username or password.', SHORT_PASSWORD: 'The password needs at least 8 characters.',
@@ -42,7 +42,7 @@ var LOGIN_DOMAIN = (CFG.loginDomain || 'payroll-portal.app').toLowerCase();
 function slugName(n) { return String(n || '').toLowerCase().replace(/^\s*\d+\s*-\s*/, '').replace(/\s*-\s*[a-z]+\s*$/, '').replace(/[^a-z0-9]/g, ''); }
 function loginEmail(v) { v = String(v || '').trim().toLowerCase(); if (!v) return ''; if (v.indexOf('@') >= 0) return v; var st = S.stations && S.stations.filter(function (s) { return s.no === +v; })[0]; return (/^\d+$/.test(v) && st ? slugName(st.name) : slugName(v) || v.replace(/[^a-z0-9._-]/g, '')) + '@' + LOGIN_DOMAIN; }
 function userLabel(em) { em = String(em || ''); return em.slice(-LOGIN_DOMAIN.length - 1) === '@' + LOGIN_DOMAIN ? em.slice(0, -LOGIN_DOMAIN.length - 1) : em; }
-function errText(er) { var m = (er && (er.message || er.msg || er.error_description)) || String(er || 'Something went wrong'); for (var k in ERR) if (m.indexOf(k) >= 0) return ERR[k]; return m; }
+function errText(er) { var m = (er && (er.message || er.msg || er.error_description)) || String(er || 'Something went wrong'); var a = m.match(/ALREADY_RAISED\|([^|]+)\|(PC-\d+)/); if (a) return 'Already raised: ' + a[1] + ' is already in ' + a[2] + '. Re-raise ' + a[2] + ' instead of raising it again.'; for (var k in ERR) if (m.indexOf(k) >= 0) return ERR[k]; return m; }
 
 /* ---------- cut-offs and deadlines (same rules as in the database) ---------- */
 function semi() { return [Math.max(1, Math.min(28, +S.set.semi_a || 7)), Math.max(2, Math.min(28, +S.set.semi_b || 22))]; }
@@ -73,6 +73,34 @@ function dueText(d) {
   return 'Until ' + DAY[d.getDay()] + ', ' + MON[d.getMonth()] + ' ' + p2(d.getDate()) + ' · ' + tm;
 }
 function openPeriods(prog) { return cutsFor(prog).filter(cutOpenNow).sort(function (a, b) { return a.start_d.localeCompare(b.start_d); }).map(function (c) { return [c.start_d, c.end_d]; }); }
+/* the payroll cut-off a date belongs to: the cut-off set by the Payroll team that holds it, else the usual period */
+function payPeriod(prog, d) { var c = cutsFor(prog).filter(function (x) { return x.start_d <= d && d <= x.end_d; }).sort(function (a, b) { return b.start_d.localeCompare(a.start_d); })[0]; return c ? [c.start_d, c.end_d] : period(prog, d); }
+function payOf(c) { if (c.pay_s) return [c.pay_s, c.pay_e]; var d = String(c.dates || '').split(',').filter(Boolean).sort().pop() || c.concern_date; return d ? payPeriod(c.prog, d) : [c.cutoff, c.cutoff_end]; }
+function paylabel(c, long) { var p = payOf(c); return plabel(p[0], p[1], long); }
+function hrCut(s, en) { return md(s).replace(' ', '') + ' ' + md(en).replace(' ', ''); }
+function dshort(s) { var d = D(s); return MON[d.getMonth()] + ' ' + d.getDate(); }
+/* HDI codes (company codes) — Payroll's usual order */
+var HDI_ORDER = ['FGI', 'RBI', 'RAI', 'RMI', 'ASF', 'RGI', 'RASI', 'REPI', 'FFC', 'FFFCI'];
+function hdiOf(c) { return c.seg === 'HO' ? 'HO' : ((S.stById[c.station_id] || {}).code || '—'); }
+function hdiRank(k) { var i = HDI_ORDER.indexOf(k); return i < 0 ? (k === 'TEST' ? 98 : k === 'HO' ? 99 : 50) : i; }
+function hdiName(k) { if (k === 'HO') return 'Head Office'; var s0 = S.stations.filter(function (x) { return x.code === k && x.company; })[0]; return s0 ? s0.company : k; }
+function isTestC(c) { return c.seg === 'SC' && (S.stById[c.station_id] || {}).code === 'TEST'; }
+/* per-date description (tagging); the Payroll team's correction wins */
+function effItems(c) { return Array.isArray(c.final_items) && c.final_items.length ? c.final_items : itemsOf(c); }
+function tagsOf(c) { var t = {}; effItems(c).forEach(function (x) { if (x.desc) t[x.desc] = 1; }); return Object.keys(t); }
+function descText(c, sep) { var it = effItems(c); if (it.length === 1) return it[0].desc || c.final_type || c.type; return it.map(function (x) { return dshort(x.d) + ' – ' + (x.desc || ''); }).join(sep || '\n'); }
+function typeLabel(c) { var t = tagsOf(c); return t.length > 1 ? t.length + ' descriptions' : (t[0] || c.final_type || c.type); }
+/* greetings and tenure */
+function stationShort(n) { var x = String(n || '').replace(/^\s*\d+\s*-\s*/, '').replace(/\s*-\s*[A-Za-z]+\s*$/, '').trim(); if (x === x.toUpperCase()) x = x.toLowerCase().replace(/\b\w/g, function (c) { return c.toUpperCase(); }); return /station$/i.test(x) ? x : x + ' Station'; }
+function greetName() { if (S.me.role === 'station') return stationShort((S.stById[S.me.station_id] || {}).name || 'Station'); var n = String(S.me.name || userLabel(S.me.email)).trim(); return n.split(/\s+/)[0] || n; }
+function greeting() { return 'Masayang Araw, ' + greetName(); }
+function tenure(dh, id) {
+  if (dh) { var a = D(dh), b = new Date(), m = (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth() - (b.getDate() < a.getDate() ? 1 : 0); if (m < 0) m = 0; var y = Math.floor(m / 12), mo = m % 12;
+    return { t: (y ? y + ' yr' + (y > 1 ? 's' : '') : '') + (y && mo ? ' ' : '') + (mo || !y ? mo + ' mo' + (mo === 1 ? '' : 's') : ''), since: 'Hired ' + mdy(dh), m: m, est: false }; }
+  var yy = String(id || '').match(/^(20\d\d|19\d\d)\d{4,}$/); if (yy) { var n = new Date().getFullYear() - +yy[1]; return { t: n < 1 ? 'Under 1 yr' : '~' + n + ' yr' + (n > 1 ? 's' : ''), since: 'Est. from the employee ID (hired ' + yy[1] + ')', m: n * 12, est: true }; }
+  return null;
+}
+function tenureCell(x) { var t = tenure(x.date_hired, x.emp_id || x.id); if (!t) return '<span class="muted">—</span>'; var lv = t.m >= 60 ? 't5' : t.m >= 24 ? 't2' : t.m >= 12 ? 't1' : 't0'; return '<span class="ten ' + lv + (t.est ? ' est' : '') + '" title="' + e(t.since) + '">' + e(t.t) + '</span><small>' + e(t.est ? 'estimated' : t.since.replace('Hired ', 'since ')) + '</small>'; }
 function datesLabel(csv, year) {
   var ds = String(csv || '').split(',').filter(Boolean).sort(), out = [], last = '';
   ds.forEach(function (d) { var x = D(d), m = MON[x.getMonth()]; out.push((m === last ? '' : m + ' ') + x.getDate()); last = m; });
@@ -112,7 +140,7 @@ function ownerKey() { return S.me.role === 'station' && S.me.station_id ? 'S' + 
 function ownerFilter(q) { return S.me.role === 'station' && S.me.station_id ? q.eq('station_id', S.me.station_id) : q.eq('user_id', S.me.id); }
 async function logAct(cid, action, note) { await sb.from('concern_log').insert({ concern_id: cid, user_id: S.me.id, who: S.me.name || userLabel(S.me.email), action: action, note: note || null }); }
 function loadScript(src) { return new Promise(function (ok, bad) { if ($('script[src="' + src + '"]')) return ok(); var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = function () { bad(new Error('Could not load ' + src)); }; document.head.appendChild(s); }); }
-function needXLSX() { return typeof XLSX !== 'undefined' ? Promise.resolve() : loadScript('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'); }
+function needXLSX() { return typeof XLSX !== 'undefined' ? Promise.resolve() : loadScript('https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js'); }
 
 /* ---------- router ---------- */
 function go(page, q) { var h = '#/' + page + (q ? '?' + new URLSearchParams(q).toString() : ''); if (location.hash === h) route(); else location.hash = h; }
@@ -196,25 +224,41 @@ function rrbadge(c) { return c.reraise_count ? ' <span class="badge rr" title="R
 function isDone(c) { return c.status === 'Endorsed' && !!c.outcome; }
 function canEdit(c) { return ['Draft', 'Submitted', 'Returned'].indexOf(c.status) >= 0; }
 function itemsOf(c) { var it = Array.isArray(c.items) && c.items.length ? c.items : String(c.dates || '').split(',').filter(Boolean).map(function (d, i) { return { d: d, desc: i ? '' : c.details }; }); return it; }
+function descCell(c, max) {
+  var it = effItems(c), corr = Array.isArray(c.final_items) && c.final_items.length || (c.final_type && c.final_type !== c.type);
+  if (it.length === 1) return '<b>' + e(dshort(it[0].d)) + '</b> · ' + e(it[0].desc || c.type) + (corr ? '<small class="chg">tagging corrected</small>' : '');
+  return '<ul class="dlist">' + it.slice(0, max || 4).map(function (x) { return '<li><b>' + e(dshort(x.d)) + '</b> ' + e(x.desc || '') + '</li>'; }).join('') + (it.length > (max || 4) ? '<li class="muted">+' + (it.length - (max || 4)) + ' more</li>' : '') + '</ul>' + (corr ? '<small class="chg">tagging corrected</small>' : '');
+}
+function sortAdmin(rows) { return rows.sort(function (a, b) { var ha = hdiOf(a), hb = hdiOf(b); return (hdiRank(ha) - hdiRank(hb)) || ha.localeCompare(hb) || String(payOf(b)[0]).localeCompare(payOf(a)[0]) || ((S.stById[a.station_id] || {}).no || 0) - ((S.stById[b.station_id] || {}).no || 0) || String(a.department).localeCompare(b.department) || a.emp_name.localeCompare(b.emp_name); }); }
 function concernTable(rows, o) {
   o = o || {};
   if (!rows.length) return '<div class="empty">' + e(o.empty || 'Nothing here yet.') + '</div>';
-  var h = '<div class="tw"><table class="t clist"><thead><tr>' + (o.check ? '<th class="c"><input type="checkbox" data-all aria-label="Select all"></th>' : '') +
-    '<th>Ref</th><th>Employee</th><th>' + (S.prog === 'HO' ? 'Department' : S.prog ? 'Station' : 'Station / Department') + '</th><th>Date(s)</th><th>Cut-off</th><th>Concern</th><th>Status</th></tr></thead><tbody>';
+  var cols = (o.check ? 1 : 0) + 6, lastH = '', lastP = '';
+  var h = '<div class="tw"><table class="t clist' + (o.group ? ' grouped' : '') + '"><thead><tr>' + (o.check ? '<th class="c"><input type="checkbox" data-all aria-label="Select all"></th>' : '') +
+    '<th>Ref</th><th>Employee</th><th>' + (S.prog === 'HO' ? 'Department' : S.prog ? 'Station' : 'Station / Department') + '</th><th>Date(s) &amp; description of concern</th><th>Payroll cut-off</th><th>Status</th></tr></thead><tbody>';
+  if (o.group) rows = sortAdmin(rows.slice());
   rows.forEach(function (c) {
-    var type = c.final_type || c.type;
-    h += '<tr class="rowlink" data-href="#/view?id=' + c.id + '">' + (o.check ? '<td class="c c-ck" data-stop><input type="checkbox" name="ids" value="' + c.id + '"></td>' : '') +
-      '<td class="nowrap c-ref"><a href="#/view?id=' + c.id + '"><b>' + ref(c.id) + '</b></a> ' + (S.prog ? '' : pbadge(c.prog)) + rrbadge(c) + '</td>' +
+    if (o.group) {
+      var hk = hdiOf(c), pp = payOf(c), pk = hk + '|' + pp[0];
+      if (hk !== lastH) { var nH = rows.filter(function (x) { return hdiOf(x) === hk; }).length; h += '<tr class="gh-hdi"><td colspan="' + cols + '"><span class="hdi">' + e(hk) + '</span><b>' + e(hdiName(hk)) + '</b><em>' + nH + ' concern' + (nH > 1 ? 's' : '') + '</em></td></tr>'; lastH = hk; lastP = ''; }
+      if (pk !== lastP) { var nP = rows.filter(function (x) { return hdiOf(x) === hk && payOf(x)[0] === pp[0]; }).length; h += '<tr class="gh-pay"><td colspan="' + cols + '">Payroll cut-off <b>' + e(plabel(pp[0], pp[1], true)) + '</b><em>' + nP + '</em></td></tr>'; lastP = pk; }
+    }
+    h += '<tr class="rowlink' + (isTestC(c) ? ' is-test' : '') + '" data-href="#/view?id=' + c.id + '">' + (o.check ? '<td class="c c-ck" data-stop><input type="checkbox" name="ids" value="' + c.id + '"></td>' : '') +
+      '<td class="nowrap c-ref"><a href="#/view?id=' + c.id + '"><b>' + ref(c.id) + '</b></a> ' + (S.prog ? '' : pbadge(c.prog)) + rrbadge(c) + (isTestC(c) ? ' <span class="badge tst">TEST</span>' : '') + '</td>' +
       '<td class="c-emp"><b>' + e(c.emp_name) + '</b><small>' + e([c.emp_id, c.position].filter(Boolean).join(' · ')) + '</small></td>' +
-      '<td class="c-place">' + e(place(c)) + '</td><td class="c-date">' + e(datesLabel(c.dates)) + '</td><td class="nowrap c-cut">' + e(cperiod(c)) + '</td>' +
-      '<td class="c-type">' + e(type) + (c.final_type && c.final_type !== c.type ? '<small class="chg">tagging corrected</small>' : '') + '<small class="clip">' + e(String(c.details || '').slice(0, 90)) + '</small></td>' +
+      '<td class="c-place">' + e(place(c)) + (S.prog ? '' : '<small>' + e(hdiOf(c)) + '</small>') + '</td><td class="c-type">' + descCell(c) + '</td><td class="nowrap c-cut"><b>' + e(paylabel(c)) + '</b><small>raised in ' + e(cperiod(c)) + '</small></td>' +
       '<td class="nowrap c-st">' + badge(c.status) + (c.outcome ? ' ' + obadge(c.outcome) : '') + '</td></tr>';
   });
   return h + '</tbody></table></div>';
 }
 
 /* ================= Sign in / sign up ================= */
-var LBTN = '<span class="btn-logo"><img src="rephil.png" alt="Rephil"></span><span>Sign in</span>';
+var LBTN = '<span class="kp-bg" aria-hidden="true"><i class="kp-red"></i><i class="kp-sun"></i><i class="kp-shine"></i></span><span class="btn-logo"><img src="rephil.png" alt="Rephil"></span><span class="kp-t">Sign in</span><span class="kp-go" aria-hidden="true">➜</span>';
+function welcome() {   // greeting right after signing in
+  var w = document.createElement('div'); w.className = 'welcome';
+  w.innerHTML = '<div class="wl-card"><div class="wl-sun" aria-hidden="true"></div><img src="rephil.png" alt=""><small>' + e(new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })) + '</small><h2>Masayang Araw,<br><b>' + e(greetName()) + '</b></h2><p>' + e(S.me.role === 'admin' ? 'Payroll team · K-Pay' : S.me.role === 'ho' ? 'Head-Office Employees · K-Pay' : 'K-Pay · Kaagapay sa Payroll') + '</p></div>';
+  document.body.appendChild(w); setTimeout(function () { w.classList.add('out'); }, 1700); setTimeout(function () { w.remove(); }, 2300); w.onclick = function () { w.remove(); };
+}
 function authShell(inner) {
   document.body.className = 'login'; document.title = 'Sign in · K-Pay';
   $('#root').innerHTML = '<section class="lg-art"><img class="lg-brand" src="psWide.png" alt="Payroll Support · Stations Department"><div class="lg-copy"><div class="kick">SSCC · CAPAREL · HEAD OFFICE</div>' +
@@ -230,9 +274,9 @@ PAGES.login = async function () {
     '<button class="btn kpay big block" id="lbtn">' + LBTN + '</button><p class="muted small">No login yet or forgot your password? Ask the Payroll team.</p><p class="muted small hidden" id="firstl">Setting up the portal? <a href="#/signup"><b>Create the admin account</b></a>.</p></form>');
   sb.rpc('check_invite', { p_email: '', p_code: '' }).then(function (r) { if (r.data === 'first') $('#firstl').classList.remove('hidden'); });
   $('#lf').onsubmit = async function (ev) {
-    ev.preventDefault(); var f = ev.target, btn = $('#lbtn', f); btn.disabled = true; btn.textContent = 'Signing in…';
+    ev.preventDefault(); var f = ev.target, btn = $('#lbtn', f); btn.disabled = true; btn.classList.add('busy'); $('.kp-t', btn).textContent = 'Signing in…';
     var r = await sb.auth.signInWithPassword({ email: loginEmail(f.email.value), password: f.password.value });
-    if (r.error) { $('#lerr').innerHTML = '<div class="alert bad">' + e(errText(r.error)) + '</div>'; btn.disabled = false; btn.innerHTML = LBTN; return; }
+    if (r.error) { $('#lerr').innerHTML = '<div class="alert bad">' + e(errText(r.error)) + '</div>'; btn.disabled = false; btn.classList.remove('busy'); btn.innerHTML = LBTN; return; }
     await afterLogin(true);
   };
 };
@@ -264,6 +308,7 @@ async function afterLogin(fresh) {
   S.prog = null; try { if (!fresh && S.me.role === 'station') S.prog = sessionStorage.getItem('pc_prog'); } catch (x) {}
   if (S.prog !== 'CAP' && S.prog !== 'SSCC') S.prog = null;
   if (S.me.role === 'ho') { S.seg = 'HO'; S.prog = 'HO'; }
+  if (fresh && !S.me.must_change) welcome();
   if (fresh) go(S.me.role === 'admin' ? 'home' : S.me.role === 'ho' ? 'raise' : 'choose'); else route();
 }
 PAGES.password = async function () {
@@ -284,8 +329,8 @@ PAGES.choose = async function () {
   var st = S.stById[S.me.station_id] || {}, cnt = {};
   for (var i = 0; i < 2; i++) { var pg0 = ['CAP', 'SSCC'][i]; cnt[pg0] = (await ownerFilter(sb.from('concerns').select('id', { count: 'exact', head: true }).eq('prog', pg0).not('status', 'in', '(Endorsed,Rejected)'))).count || 0; }
   function due(pg) { var op = openPeriods(pg, 3), x = op.length ? op[op.length - 1] : null; return x ? '<i>⏱ ' + e(plabel(x[0], x[1])) + ' · ' + e(dueText(deadline(pg, x[0]))) + '</i>' : '<i>No cut-off open right now</i>'; }
-  await page('Choose the employee group', 'Hello, ' + (st.name || S.me.name || ''),
-    '<p class="lead">Which payroll concerns are you working on? You can switch anytime from the menu.</p><div class="choose">' +
+  await page(greeting(), (st.name || '') + ' · choose the employee group',
+    '<p class="lead">Which payroll concerns are you working on today? You can switch anytime from the menu.</p><div class="choose">' +
     '<a class="ch-card cap" href="#/choose?p=CAP"><div class="ch-top"><div class="ch-ic">⛽</div><div><div class="ch-k">' + e(st.name || 'STATION') + '</div><h2>CAPAREL</h2></div></div>' +
     '<div class="ch-progs"><div class="cp p-cap"><b>CAPAREL</b><span>Cashiers, pump attendants, relievers</span><em>Weekly cut-off · Sunday – Saturday</em>' + due('CAP') + '</div></div>' +
     '<div class="ch-f"><span><b>' + cnt.CAP + '</b> open concern(s)</span><b>Continue →</b></div></a>' +
@@ -317,7 +362,7 @@ PAGES.setup = async function () {
 };
 
 /* ================= Home ================= */
-var LISTCOLS = 'id,seg,prog,user_id,station_id,department,emp_id,emp_name,position,company,concern_date,dates,items,cutoff,cutoff_end,type,final_type,details,status,outcome,amount,hr_remarks,submitted_at,reviewed_at,created_at,updated_at,batch_id,reraise_count,reraised_at,admin_note';
+var LISTCOLS = 'id,seg,prog,user_id,station_id,department,emp_id,emp_name,position,company,concern_date,dates,items,cutoff,cutoff_end,type,final_type,details,status,outcome,amount,hr_remarks,submitted_at,reviewed_at,created_at,updated_at,batch_id,reraise_count,reraised_at,admin_note,pay_s,pay_e,final_items';
 async function myConcerns(extra) { return fetchAll(function () { var q = ownerFilter(sb.from('concerns').select(LISTCOLS)); if (S.prog) q = q.eq('prog', S.prog); return extra ? extra(q) : q.order('id', { ascending: false }); }); }
 PAGES.home = async function () { return S.me.role === 'admin' ? adminHome() : S.me.role === 'ho' ? go('raise') : stationHome(); };
 
@@ -355,7 +400,7 @@ async function stationHome() {
   var open = rows.filter(function (c) { return !isDone(c) && c.status !== 'Rejected'; }).length, ret = rows.filter(function (c) { return c.status === 'Returned'; });
   var h = ret.length ? '<div class="alert warn row-al"><span><b>' + ret.length + ' concern(s) were returned to you.</b> Read the Payroll team’s note, edit and submit again.</span><a class="btn sm" href="#/mine?status=Returned">Fix now →</a></div>' : '';
   var ops = openPeriods(pg0);
-  h += '<section class="ov-hero p-' + pg0.toLowerCase() + '"><div><div class="kick">' + e(st.name || '') + ' · ' + e(st.grp || '') + '</div><h2>' + e(PROGS[pg0]) + '</h2><p>' + e(progDesc(pg0)) + '</p></div><div class="ov-cuts">';
+  h += '<section class="ov-hero p-' + pg0.toLowerCase() + '"><div><div class="kick">' + e(st.name || '') + ' · ' + e(st.grp || '') + ' · ' + e(PROGS[pg0]) + '</div><h2 class="greet">' + e(greeting()) + '</h2><p>' + e(progDesc(pg0)) + ' · ' + e(new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })) + '</p></div><div class="ov-cuts">';
   if (!ops.length) h += '<div class="ov-cut closed"><small>NO CUT-OFF OPEN</small><b>Not open yet</b><span class="due">The Payroll team opens the cut-off.</span></div>';
   ops.forEach(function (pp) {
     var mine = rows.filter(function (c) { return c.cutoff === pp[0]; }).length, dl = deadline(pg0, pp[0]), soon = dl && dl.getTime() - Date.now() < 86400e3;
@@ -365,8 +410,8 @@ async function stationHome() {
   h += '</div></section><div class="mods">' +
     '<a class="mod m-emp" href="#/roster"><i>👥</i><b>Active List of Employees</b><span>' + nEmp + ' ' + e(PROGS[pg0]) + ' employee(s) of your station</span></a>' +
     (pg0 === 'CAP' ? '<a class="mod m-att" href="#/att"><i>🗓</i><b>HR Attendance Processed</b><span>' + (lastWk ? 'Latest: ' + e(plabel(lastWk.week, lastWk.week_end, true)) : 'Not uploaded yet') + '</span></a>' : '') +
-    '<a class="mod m-raise" href="#/raise"><i>＋</i><b>Raise a Concern</b><span>Pick the employee, add the dates and describe the concern</span></a>' +
-    '<a class="mod m-mine" href="#/mine"><i>☰</i><b>My Concerns</b><span>' + open + ' open · ' + (cnt.Endorsed || 0) + ' endorsed to HR</span></a></div>' +
+    '<a class="mod m-raise" href="#/raise"><i>＋</i><b>Raise a Concern</b><span>Pick the employee, add the dates and the description · dates are split per payroll cut-off for you</span></a>' +
+    '<a class="mod m-mine" href="#/mine"><i>☰</i><b>My Concerns</b><span>' + open + ' open · ' + (cnt.Endorsed || 0) + ' endorsed to HR · per cut-off, ready to send to the GC</span></a></div>' +
     '<div class="kpis k5">' + kpi('To be validated', cnt.Submitted || 0, 'k-sub', '#/mine?status=Submitted') + kpi('Returned · fix', cnt.Returned || 0, 'k-ret', '#/mine?status=Returned') +
     kpi('Validated', cnt.Validated || 0, 'k-val', '#/mine?status=Validated') + kpi('Endorsed to HR', cnt.Endorsed || 0, 'k-end', '#/mine?status=Endorsed') + kpi('Done · HR result', rows.filter(isDone).length, 'k-don', '#/mine?status=Done') + '</div>' +
     '<div class="card"><div class="ch"><h3>Latest concerns</h3><a class="btn sm ghost" href="#/mine">See all →</a></div>' + concernTable(rows.slice(0, 6), { empty: 'No concerns yet. Tap “Raise a Concern” to start.' }) + '</div>';
@@ -400,31 +445,113 @@ async function adminHome() {
   h += '<div class="card"><h3>Stations waiting in Validate and Endorse, by group</h3><div class="groups three">' + GROUPS.map(function (k) { var r = g[k] || { n: 0, s: 0 }; return '<a class="gbox g-' + k.toLowerCase() + '" href="#/validate?grp=' + k + '"><b>' + k + '</b><strong>' + r.n + '</strong><span>' + r.s + ' to validate · ' + (r.n - r.s) + ' to endorse</span></a>'; }).join('') + '</div></div>';
   var latest = must(await sb.from('concerns').select(LISTCOLS).neq('status', 'Draft').order('submitted_at', { ascending: false, nullsFirst: false }).limit(8));
   h += '<div class="card"><div class="ch"><h3>Latest raised</h3><a class="btn sm ghost" href="#/all">See all →</a></div>' + concernTable(latest, { empty: 'Nothing raised yet.' }) + '</div>';
-  await page('Dashboard', 'Payroll team · CAPAREL · SSCC · Head Office', h);
+  h += await hdiMatrixCard();
+  await page('Dashboard', greeting() + ' · Payroll team', h);
 }
 
-/* ================= My Concerns (station / Head Office) ================= */
+/* ================= My Concerns (station / Head Office): grouped by the cut-off they were raised in ================= */
 var MYTABS = [['', 'All'], ['Submitted', 'To be validated'], ['Returned', 'Returned'], ['Validated', 'Validated'], ['Endorsed', 'Endorsed to HR'], ['Done', 'Done · HR result'], ['Rejected', 'Rejected']];
 function inTab(c, t) { if (!t) return true; if (t === 'Done') return isDone(c); if (t === 'Endorsed') return c.status === 'Endorsed' && !c.outcome; return c.status === t; }
+function stText(c) { return isDone(c) ? 'Done · ' + c.outcome + (c.outcome === 'With Add-back' && c.amount !== null ? ' ' + peso(c.amount) : '') : c.status === 'Submitted' ? 'To be validated' : c.status === 'Endorsed' ? 'Endorsed to HR' : c.status; }
+function ownerName() { return S.me.role === 'station' ? stationShort((S.stById[S.me.station_id] || {}).name || '') : (S.me.name || 'Head Office'); }
+function cutSummary(cs, rows) {
+  var emps = {}; rows.forEach(function (c) { emps[c.emp_id || c.emp_name] = 1; });
+  var t = 'K-PAY · PAYROLL CONCERNS\n' + ownerName() + ' · ' + (S.prog === 'HO' ? 'Head-Office Employees' : PROGS[S.prog]) + '\nRaised in cut-off: ' + plabel(cs[0], cs[1], true) + '\nTotal: ' + rows.length + ' concern' + (rows.length > 1 ? 's' : '') + ' · ' + Object.keys(emps).length + ' employee' + (Object.keys(emps).length > 1 ? 's' : '') + '\n';
+  rows.forEach(function (c, i) {
+    t += '\n' + (i + 1) + ') ' + c.emp_name + (c.emp_id ? ' (' + c.emp_id + ')' : '') + (c.department ? ' · ' + c.department : '') + '\n';
+    effItems(c).forEach(function (x) { t += '   • ' + dshort(x.d) + ' – ' + (x.desc || '') + '\n'; });
+    t += '   Payroll cut-off: ' + paylabel(c) + ' · ' + ref(c.id) + ' · ' + stText(c) + (c.reraise_count ? ' · re-raised' : '') + '\n';
+  });
+  return t + '\nSent from K-Pay · Kaagapay sa Payroll';
+}
+var IMGS = {};
+function imgLoad(src) { return IMGS[src] || (IMGS[src] = new Promise(function (ok) { var i = new Image(); i.onload = function () { ok(i); }; i.onerror = function () { ok(null); }; i.src = src; })); }
+async function cutImage(cs, rows) {   // a picture of the cut-off's concerns, to send to the GC
+  try { if (document.fonts) await document.fonts.ready; } catch (x) {}
+  var W = 1080, P = 48, F = "'Plus Jakarta Sans',system-ui,Arial,sans-serif", logo = await imgLoad('rephil.png');
+  var cv = document.createElement('canvas'), x = cv.getContext('2d');
+  function font(w, sz) { x.font = w + ' ' + sz + 'px ' + F; }
+  function wrap(txt, maxW) { var words = String(txt).split(' '), lines = [], cur = ''; words.forEach(function (w) { var t = cur ? cur + ' ' + w : w; if (x.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t; }); if (cur) lines.push(cur); return lines; }
+  // measure
+  var blocks = rows.map(function (c) { font('600', 25); var ls = []; effItems(c).forEach(function (it) { wrap(dshort(it.d) + '  –  ' + (it.desc || ''), W - 2 * P - 340).forEach(function (l, k) { ls.push({ t: l, first: !k }); }); }); return { c: c, lines: ls, h: Math.max(180, 96 + ls.length * 36) }; });
+  var H = 330 + 150 + blocks.reduce(function (t, b) { return t + b.h + 18; }, 0) + 110;
+  cv.width = W * 2; cv.height = H * 2; x.scale(2, 2);
+  x.fillStyle = '#F3F5FA'; x.fillRect(0, 0, W, H);
+  // header: Rephil colours
+  var g = x.createLinearGradient(0, 0, W, 300); g.addColorStop(0, '#0F1F5B'); g.addColorStop(1, '#273CA0'); x.fillStyle = g; x.fillRect(0, 0, W, 300);
+  x.save(); x.beginPath(); x.rect(0, 0, W, 300); x.clip();
+  x.fillStyle = '#E8112D'; x.beginPath(); x.ellipse(-40, 120, 300, 200, -0.35, 0, Math.PI * 2); x.fill();
+  x.fillStyle = '#FFD200'; for (var k = 0; k < 12; k++) { x.save(); x.translate(W - 120, 70); x.rotate(k * Math.PI / 6); x.beginPath(); x.moveTo(-9, 48); x.lineTo(9, 48); x.lineTo(0, 92); x.closePath(); x.globalAlpha = .9; x.fill(); x.restore(); }
+  x.globalAlpha = .9; x.beginPath(); x.arc(W - 120, 70, 38, 0, Math.PI * 2); x.fill(); x.globalAlpha = 1; x.restore();
+  x.fillStyle = '#fff'; x.beginPath(); x.roundRect ? x.roundRect(P, 38, 190, 108, 54) : x.rect(P, 38, 190, 108); x.fill();
+  if (logo) x.drawImage(logo, P + 18, 46, 154, 92);
+  font('800', 20); x.fillStyle = '#FFD23F'; x.fillText('K-PAY · PAYROLL CONCERNS', P + 220, 74);
+  font('800', 44); x.fillStyle = '#fff'; x.fillText(ownerName(), P + 220, 124);
+  font('600', 22); x.fillStyle = '#C9D6FF'; x.fillText((S.prog === 'HO' ? 'Head-Office Employees' : PROGS[S.prog]) + ((S.stById[S.me.station_id] || {}).name && S.me.role === 'station' ? ' · ' + S.stById[S.me.station_id].name : ''), P + 220, 158);
+  font('700', 22); x.fillStyle = '#fff'; x.fillText('RAISED IN CUT-OFF', P, 222); font('800', 40); x.fillText(plabel(cs[0], cs[1], true), P, 268);
+  // stats
+  var emps = {}, nd = 0; rows.forEach(function (c) { emps[c.emp_id || c.emp_name] = 1; nd += effItems(c).length; });
+  [[rows.length, 'Concerns'], [Object.keys(emps).length, 'Employees'], [nd, 'Dates']].forEach(function (st, i) {
+    var bx = P + i * ((W - 2 * P + 20) / 3), bw = (W - 2 * P + 20) / 3 - 20; x.fillStyle = '#fff'; x.beginPath(); x.roundRect ? x.roundRect(bx, 330, bw, 120, 22) : x.rect(bx, 330, bw, 120); x.fill();
+    x.fillStyle = ['#E8112D', '#1E6FE6', '#B87700'][i]; x.fillRect(bx, 352, 6, 76); font('800', 50); x.fillStyle = '#0F1F5B'; x.fillText(String(st[0]), bx + 30, 398); font('700', 21); x.fillStyle = '#5F6680'; x.fillText(st[1], bx + 30, 432);
+  });
+  var y = 480, SC = { Submitted: '#1C64C2', Returned: '#B87700', Validated: '#1E7A4C', Rejected: '#B50C20', Endorsed: '#5B3CC4', Draft: '#5F6680' };
+  blocks.forEach(function (b, i) {
+    var c = b.c; x.fillStyle = '#fff'; x.beginPath(); x.roundRect ? x.roundRect(P, y, W - 2 * P, b.h, 22) : x.rect(P, y, W - 2 * P, b.h); x.fill();
+    x.fillStyle = i % 3 === 0 ? '#E8112D' : i % 3 === 1 ? '#1E6FE6' : '#FFC400'; x.fillRect(P, y + 20, 7, b.h - 40);
+    font('800', 27); x.fillStyle = '#0F1F5B'; x.fillText((i + 1) + '.  ' + c.emp_name, P + 30, y + 44);
+    font('600', 20); x.fillStyle = '#5F6680'; x.fillText([c.emp_id, c.position || c.department].filter(Boolean).join(' · '), P + 62, y + 74);
+    b.lines.forEach(function (l, k) { font(l.first ? '700' : '600', 24); x.fillStyle = '#1D2133'; x.fillText((l.first ? '•  ' : '    ') + l.t, P + 62, y + 112 + k * 36); });
+    var rx = W - P - 26; x.textAlign = 'right';
+    font('800', 22); x.fillStyle = '#0F1F5B'; x.fillText(ref(c.id), rx, y + 44);
+    font('700', 19); x.fillStyle = '#5F6680'; x.fillText('Payroll cut-off', rx, y + 78); font('800', 22); x.fillStyle = '#1D2133'; x.fillText(paylabel(c), rx, y + 106);
+    var stt = stText(c); font('800', 19); var sw = x.measureText(stt).width + 30; x.fillStyle = (SC[c.status] || '#5F6680') + '22'; x.beginPath(); x.roundRect ? x.roundRect(rx - sw, y + 122, sw, 36, 18) : x.rect(rx - sw, y + 122, sw, 36); x.fill(); x.fillStyle = SC[c.status] || '#5F6680'; x.fillText(stt, rx - 15, y + 147);
+    x.textAlign = 'left'; y += b.h + 18;
+  });
+  font('600', 19); x.fillStyle = '#5F6680'; x.fillText('K-Pay · Kaagapay sa Payroll · ' + dtime(new Date()), P, H - 50);
+  x.fillStyle = '#E8112D'; x.fillRect(0, H - 14, W / 3, 14); x.fillStyle = '#0F1F5B'; x.fillRect(W / 3, H - 14, W / 3, 14); x.fillStyle = '#FFD200'; x.fillRect(2 * W / 3, H - 14, W / 3, 14);
+  return new Promise(function (ok) { cv.toBlob(function (b) { ok(b); }, 'image/png'); });
+}
+async function copyText(t) { try { await navigator.clipboard.writeText(t); return true; } catch (x) { var ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); var ok = false; try { ok = document.execCommand('copy'); } catch (y) {} ta.remove(); return ok; } }
+function saveBlob(b, name) { var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500); }
 PAGES.mine = async function () {
   var q = S.q, tab = MYTABS.some(function (t) { return t[0] === q.status; }) ? q.status : '', text = (q.q || '').toLowerCase();
   var base = await myConcerns(), cnt = {}; MYTABS.forEach(function (t) { cnt[t[0]] = base.filter(function (c) { return inTab(c, t[0]); }).length; });
   var rows = base.filter(function (c) { if (!inTab(c, tab)) return false; if (text && [c.emp_name, c.emp_id, c.details, ref(c.id), c.type, c.department].join(' ').toLowerCase().indexOf(text) < 0) return false; return true; });
-  var h = '<p class="muted">Every payroll concern you raised and where it is now. Not yet done? You can <b>edit</b> it (until it is validated) or <b>re-raise</b> it. Every edit is kept in the concern’s history.</p>' +
+  var secs = {}; base.forEach(function (c) { var k = c.cutoff; (secs[k] = secs[k] || { s: c.cutoff, e: c.cutoff_end, all: [], shown: [] }).all.push(c); });
+  rows.forEach(function (c) { secs[c.cutoff].shown.push(c); });
+  var keys = Object.keys(secs).sort().reverse().filter(function (k) { return secs[k].shown.length; });
+  var h = '<p class="muted">Your concerns, <b>grouped by the cut-off you raised them in</b>. Each date is under its own <b>payroll cut-off</b>. Use <b>Copy image</b> or <b>Copy summary</b> to send a cut-off’s concerns to the GC.</p>' +
     '<div class="segtabs">' + MYTABS.map(function (t) { return '<a href="#/mine' + qs({ status: t[0], q: q.q }) + '" class="' + (tab === t[0] ? 'on' : '') + '">' + e(t[1]) + ' <small>' + cnt[t[0]] + '</small></a>'; }).join('') + '</div>' +
     '<form class="filters" id="ff"><input class="inp" type="search" name="q" value="' + e(q.q || '') + '" placeholder="Search name, ID, PC number, description…"><button class="btn">Search</button><a class="btn red" href="#/raise">+ Raise a Concern</a></form>';
-  if (!rows.length) h += '<div class="empty">' + (base.length ? 'No concern matches.' : 'No concerns yet. Tap “+ Raise a Concern”.') + '</div>';
-  else h += '<div class="card flush"><div class="tw"><table class="t clist mine"><thead><tr><th>Ref</th><th>Employee</th><th>Date(s) &amp; description</th><th>Kind of concern</th><th>Cut-off</th><th>Status</th><th></th></tr></thead><tbody>' +
-    rows.map(function (c) {
-      var it = itemsOf(c);
-      return '<tr><td class="nowrap"><a href="#/view?id=' + c.id + '"><b>' + ref(c.id) + '</b></a>' + rrbadge(c) + '</td><td><b>' + e(c.emp_name) + '</b><small>' + e([c.emp_id, c.department || c.position].filter(Boolean).join(' · ')) + '</small></td>' +
-        '<td><ul class="dlist">' + it.slice(0, 4).map(function (x) { return '<li><b>' + e(md(x.d)) + '</b> ' + e(String(x.desc || '').slice(0, 70)) + '</li>'; }).join('') + (it.length > 4 ? '<li class="muted">+' + (it.length - 4) + ' more</li>' : '') + '</ul></td>' +
-        '<td>' + e(c.final_type || c.type) + '</td><td class="nowrap">' + e(cperiod(c)) + '</td><td class="nowrap">' + badge(c.status) + (c.outcome ? '<br>' + obadge(c.outcome) + (c.outcome === 'With Add-back' && c.amount !== null ? ' <b>' + peso(c.amount) + '</b>' : '') : '') + '</td>' +
-        '<td class="nowrap acts"><a class="btn sm ghost" href="#/view?id=' + c.id + '">View</a>' + (canEdit(c) ? ' <a class="btn sm" href="#/raise?id=' + c.id + '">✎ Edit</a>' : '') + (!isDone(c) ? ' <button class="btn sm amber" type="button" data-rr="' + c.id + '">↻ Re-raise</button>' : '') + '</td></tr>';
-    }).join('') + '</tbody></table></div></div><p class="muted small">' + rows.length + ' shown.</p>';
+  if (!keys.length) h += '<div class="empty">' + (base.length ? 'No concern matches.' : 'No concerns yet. Tap “+ Raise a Concern”.') + '</div>';
+  keys.forEach(function (k) {
+    var X = secs[k], open = isOpen(S.prog, X.s), dl = deadline(S.prog, X.s), emps = {}, pays = {};
+    X.all.forEach(function (c) { emps[c.emp_id || c.emp_name] = 1; pays[payOf(c)[0]] = 1; });
+    var sc = {}; X.all.forEach(function (c) { var t = isDone(c) ? 'Done' : c.status; sc[t] = (sc[t] || 0) + 1; });
+    h += '<section class="cutsec' + (open ? ' open' : '') + '" data-cut="' + k + '"><header class="cs-h"><div class="cs-t"><small>' + (open ? '● OPEN · RAISED IN CUT-OFF' : 'RAISED IN CUT-OFF') + '</small><h3>' + e(plabel(X.s, X.e, true)) + '</h3><span class="muted small">' + (dl ? e(dueText(dl)) + ' · ' : '') + X.all.length + ' concern(s) · ' + Object.keys(emps).length + ' employee(s) · ' + Object.keys(pays).length + ' payroll cut-off(s)</span>' +
+      '<div class="cs-chips">' + Object.keys(sc).map(function (t) { return '<span class="badge ' + (t === 'Done' ? 'oc' : 'b-' + t.toLowerCase()) + '">' + e(t === 'Submitted' ? 'To be validated' : t === 'Endorsed' ? 'Endorsed to HR' : t) + ' · ' + sc[t] + '</span>'; }).join('') + '</div></div>' +
+      '<div class="cs-acts"><button class="btn sm sendbtn" type="button" data-img="' + k + '">🖼 Copy image</button><button class="btn sm" type="button" data-txt="' + k + '">📋 Copy summary</button><button class="btn sm ghost" type="button" data-dl="' + k + '">⬇ Save image</button>' + (navigator.canShare ? '<button class="btn sm ghost" type="button" data-share="' + k + '">↗ Share</button>' : '') + '</div></header>' +
+      '<div class="tw"><table class="t clist mine"><thead><tr><th>Ref</th><th>Employee</th><th>Date(s) &amp; description of concern</th><th>Payroll cut-off</th><th>Status</th><th></th></tr></thead><tbody>' +
+      X.shown.map(function (c) {
+        return '<tr><td class="nowrap"><a href="#/view?id=' + c.id + '"><b>' + ref(c.id) + '</b></a>' + rrbadge(c) + '</td><td><b>' + e(c.emp_name) + '</b><small>' + e([c.emp_id, c.department || c.position].filter(Boolean).join(' · ')) + '</small></td>' +
+          '<td>' + descCell(c, 6) + '</td><td class="nowrap"><span class="paypill">' + e(paylabel(c)) + '</span></td><td class="nowrap">' + badge(c.status) + (c.outcome ? '<br>' + obadge(c.outcome) + (c.outcome === 'With Add-back' && c.amount !== null ? ' <b>' + peso(c.amount) + '</b>' : '') : '') + '</td>' +
+          '<td class="nowrap acts"><a class="btn sm ghost" href="#/view?id=' + c.id + '">View</a>' + (canEdit(c) ? ' <a class="btn sm" href="#/raise?id=' + c.id + '">✎ Edit</a>' : '') + (!isDone(c) ? ' <button class="btn sm amber" type="button" data-rr="' + c.id + '">↻ Re-raise</button>' : '') + '</td></tr>';
+      }).join('') + '</tbody></table></div>' + (X.shown.length < X.all.length ? '<p class="muted small pad">' + X.shown.length + ' of ' + X.all.length + ' shown (filter on). Copy and Save include all ' + X.all.length + '.</p>' : '') + '</section>';
+  });
   var pgEl = await page('My Concerns', S.me.role === 'ho' ? 'Head-Office Employees' : ((S.stById[S.me.station_id] || {}).name || '') + ' · ' + PROGS[S.prog], h);
   $('#ff', pgEl).onsubmit = function (ev) { ev.preventDefault(); go('mine', { status: tab, q: ev.target.q.value }); };
   $$('[data-rr]', pgEl).forEach(function (b) { b.onclick = async function () { var c = base.filter(function (x) { return x.id === +b.dataset.rr; })[0]; if (await reraise(c)) route(); }; });
+  function sec(k) { return [[secs[k].s, secs[k].e], secs[k].all.slice().sort(function (a, b) { return a.emp_name.localeCompare(b.emp_name) || String(payOf(a)[0]).localeCompare(payOf(b)[0]); })]; }
+  function fname(k) { return ('K-Pay ' + ownerName() + ' ' + plabel(secs[k].s, secs[k].e)).replace(/[^\w .-]+/g, '-').replace(/-+/g, '-') + '.png'; }
+  $$('[data-txt]', pgEl).forEach(function (b) { b.onclick = async function () { var x = sec(b.dataset.txt); toast(await copyText(cutSummary(x[0], x[1])) ? '✓ Summary copied. Paste it in the GC.' : 'Could not copy. Use Save image instead.', false); }; });
+  $$('[data-img]', pgEl).forEach(function (b) { b.onclick = async function () {
+    var x = sec(b.dataset.img), blob = cutImage(x[0], x[1]);
+    try { if (!window.ClipboardItem || !navigator.clipboard || !navigator.clipboard.write) throw new Error('no'); await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); toast('✓ Image copied. Paste it in the GC (Ctrl+V / long-press → Paste).'); }
+    catch (er) { saveBlob(await blob, fname(b.dataset.img)); toast('This browser cannot copy images, so it was saved instead. Attach it in the GC.'); }
+  }; });
+  $$('[data-dl]', pgEl).forEach(function (b) { b.onclick = async function () { var x = sec(b.dataset.dl); saveBlob(await cutImage(x[0], x[1]), fname(b.dataset.dl)); toast('✓ Image saved.'); }; });
+  $$('[data-share]', pgEl).forEach(function (b) { b.onclick = async function () { var x = sec(b.dataset.share), f = new File([await cutImage(x[0], x[1])], fname(b.dataset.share), { type: 'image/png' }); try { if (navigator.canShare({ files: [f] })) await navigator.share({ files: [f], text: cutSummary(x[0], x[1]) }); else await navigator.share({ text: cutSummary(x[0], x[1]) }); } catch (er) {} }; });
 };
 
 /* ================= All concerns (Payroll team) ================= */
@@ -455,15 +582,16 @@ async function submitDrafts() {   // older drafts (from before v2) can still be 
   if (n) flash('✓ ' + n + ' concern(s) submitted.');
 }
 
-/* ================= Station: Active List of Employees ================= */
+/* ================= Station: Active List of Employees (list only, with tenure) ================= */
 PAGES.roster = async function () {
   var seg = S.prog === 'CAP' ? 'CAPAREL' : 'SSCC', st = S.stById[S.me.station_id] || {};
-  var list = await fetchAll(function () { return sb.from('employees').select('emp_id,name,position,company,seg').eq('station_id', S.me.station_id).eq('seg', seg).order('name'); });
-  var open = await myConcerns(function (q) { return q.not('status', 'in', '(Endorsed,Rejected)'); }), by = {}; open.forEach(function (c) { by[c.emp_id] = (by[c.emp_id] || 0) + 1; });
-  var h = '<p class="muted">The ' + e(PROGS[S.prog]) + ' employees of <b>' + e(st.name || '') + '</b> from HR’s latest active list. Tap <b>Raise</b> to raise a concern for one of them.</p>' +
+  var list = await fetchAll(function () { return sb.from('employees').select('emp_id,name,position,company,seg,date_hired').eq('station_id', S.me.station_id).eq('seg', seg).order('name'); });
+  var tl = list.map(function (x) { return tenure(x.date_hired, x.emp_id); }).filter(Boolean), avg = tl.length ? Math.round(tl.reduce(function (t, x) { return t + x.m; }, 0) / tl.length) : 0;
+  var h = '<p class="muted">The ' + e(PROGS[S.prog]) + ' employees of <b>' + e(st.name || '') + '</b> from HR’s latest active list.</p>' +
+    '<div class="kpis k3">' + kpi('Active employees', list.length) + kpi('Average tenure', avg >= 12 ? Math.floor(avg / 12) + ' yr' + (avg >= 24 ? 's' : '') + (avg % 12 ? ' ' + (avg % 12) + ' mo' : '') : avg + ' mo') + kpi('1 year and up', tl.filter(function (x) { return x.m >= 12; }).length) + '</div>' +
     '<div class="filters"><input class="inp" type="search" placeholder="Search name, ID or position…" data-filter="#rost"><span class="muted small">' + list.length + ' employee(s)</span></div>' +
-    (list.length ? '<div class="card flush"><div class="tw"><table class="t" id="rost"><thead><tr><th>#</th><th>Employee ID</th><th>Name</th><th>Position</th><th>Company</th><th class="c">Open concerns</th><th></th></tr></thead><tbody>' +
-      list.map(function (x, i) { return '<tr><td>' + (i + 1) + '</td><td class="mono">' + e(x.emp_id) + '</td><td><b>' + e(x.name) + '</b></td><td>' + e(x.position) + '</td><td>' + e(x.company) + '</td><td class="c">' + (by[x.emp_id] ? '<a href="#/mine?q=' + encodeURIComponent(x.emp_id) + '">' + by[x.emp_id] + '</a>' : '—') + '</td><td><a class="btn sm red" href="#/raise?emp=' + encodeURIComponent(x.emp_id) + '">+ Raise</a></td></tr>'; }).join('') + '</tbody></table></div></div>'
+    (list.length ? '<div class="card flush"><div class="tw"><table class="t" id="rost"><thead><tr><th>#</th><th>Employee ID</th><th>Name</th><th>Position</th><th>Company</th><th>Tenure</th></tr></thead><tbody>' +
+      list.map(function (x, i) { return '<tr><td>' + (i + 1) + '</td><td class="mono">' + e(x.emp_id) + '</td><td><b>' + e(x.name) + '</b></td><td>' + e(x.position) + '</td><td>' + e(x.company) + '</td><td class="nowrap">' + tenureCell(x) + '</td></tr>'; }).join('') + '</tbody></table></div></div>'
       : '<div class="empty">No ' + e(PROGS[S.prog]) + ' employee is listed for your station. Ask the Payroll team to update the active list.</div>');
   await page('Active List of Employees', (st.name || '') + ' · ' + PROGS[S.prog], h);
 };
@@ -472,14 +600,15 @@ PAGES.roster = async function () {
 PAGES.att = async function () {
   if (S.prog !== 'CAP') return go('home');
   var weeks = must(await sb.from('att_weeks').select('week,week_end,file_name').eq('published', true).order('week', { ascending: false })) || [];
-  var wk = weeks.filter(function (w) { return w.week === S.q.w; })[0] || weeks[0], st = S.stById[S.me.station_id] || {}, text = (S.q.q || '').toLowerCase();
+  var has = {}; (await fetchAll(function () { return sb.from('attendance').select('week').eq('station_id', S.me.station_id); })).forEach(function (r) { has[r.week] = 1; });
+  var wk = weeks.filter(function (w) { return w.week === S.q.w; })[0] || weeks.filter(function (w) { return has[w.week]; })[0] || weeks[0], st = S.stById[S.me.station_id] || {}, text = (S.q.q || '').toLowerCase();
   var rows = wk ? await fetchAll(function () { return sb.from('attendance').select('emp_id,name,position,d,shift,card_in,card_out,work,late,ot,nd,ut,present,absent,halfday,paid,tags').eq('station_id', S.me.station_id).eq('week', wk.week).order('name').order('d'); }) : [];
   if (text) rows = rows.filter(function (r) { return (r.name + ' ' + r.emp_id).toLowerCase().indexOf(text) >= 0; });
   var people = {}; rows.forEach(function (r) { (people[r.emp_id] = people[r.emp_id] || { name: r.name, pos: r.position, rows: [] }).rows.push(r); });
   var h = '<p class="muted">HR’s Attendance Processed for the CAPAREL of <b>' + e(st.name || '') + '</b>. Days that may need a concern are flagged. Tap <b>+ Raise</b> on a day to raise a concern with that date.</p>';
   if (!weeks.length) h += '<div class="empty">The Payroll team has not uploaded any HR Attendance Processed yet.</div>';
   else {
-    h += '<form class="filters" id="af"><select class="inp" name="w">' + weeks.map(function (w) { return '<option value="' + w.week + '"' + (w.week === wk.week ? ' selected' : '') + '>Week ' + e(plabel(w.week, w.week_end, true)) + '</option>'; }).join('') + '</select><input class="inp" type="search" name="q" value="' + e(S.q.q || '') + '" placeholder="Search a CAPAREL by name or ID…"><button class="btn">Search</button></form>';
+    h += '<form class="filters" id="af"><select class="inp" name="w">' + weeks.map(function (w) { return '<option value="' + w.week + '"' + (w.week === wk.week ? ' selected' : '') + '>Week ' + e(plabel(w.week, w.week_end, true)) + (has[w.week] ? '' : ' · no rows for your station') + '</option>'; }).join('') + '</select><input class="inp" type="search" name="q" value="' + e(S.q.q || '') + '" placeholder="Search a CAPAREL by name or ID…"><button class="btn">Search</button></form>';
     var ks = Object.keys(people);
     if (!ks.length) h += '<div class="empty">' + (text ? 'No CAPAREL matches “' + e(S.q.q) + '” in this week.' : 'No attendance rows for your station in this week.') + '</div>';
     ks.forEach(function (k) {
@@ -492,6 +621,16 @@ PAGES.att = async function () {
   var af = $('#af', pg); if (af) { af.onsubmit = function (ev) { ev.preventDefault(); go('att', { w: af.w.value, q: af.q.value }); }; af.w.onchange = function () { af.requestSubmit(); }; }
 };
 
+/* ----- HDI code × payroll cut-off (open concerns) ----- */
+async function hdiMatrixCard() {
+  var rows = await fetchAll(function () { return sb.from('concerns').select('id,seg,prog,station_id,dates,concern_date,cutoff,cutoff_end,pay_s,pay_e,status').in('status', ['Submitted', 'Validated']); });
+  if (!rows.length) return '';
+  var cols = {}, hs = {}; rows.forEach(function (c) { var p = payOf(c), k = c.prog + '|' + p[0]; cols[k] = cols[k] || { prog: c.prog, s: p[0], e: p[1] }; var hk = hdiOf(c); hs[hk] = hs[hk] || {}; hs[hk][k] = (hs[hk][k] || 0) + 1; });
+  var ck = Object.keys(cols).sort(function (a, b) { return cols[b].s.localeCompare(cols[a].s) || cols[a].prog.localeCompare(cols[b].prog); }).slice(0, 8), hk = Object.keys(hs).sort(function (a, b) { return hdiRank(a) - hdiRank(b) || a.localeCompare(b); });
+  return '<div class="card"><div class="ch"><h3>Open concerns by HDI code and payroll cut-off</h3><a class="btn sm ghost" href="#/validate">Validate →</a></div><div class="tw"><table class="t mx"><thead><tr><th>HDI code</th>' + ck.map(function (k) { return '<th class="c">' + e(PROGS[cols[k].prog]) + '<small>' + e(plabel(cols[k].s, cols[k].e)) + '</small></th>'; }).join('') + '<th class="c">Total</th></tr></thead><tbody>' +
+    hk.map(function (h0) { var tot = 0; return '<tr><td><span class="hdi">' + e(h0) + '</span> ' + e(hdiName(h0)) + '</td>' + ck.map(function (k) { var n = hs[h0][k] || 0; tot += n; return '<td class="c">' + (n ? '<a class="mxn" href="#/validate' + qs({ prog: cols[k].prog, pay: cols[k].s, hdi: h0 }) + '">' + n + '</a>' : '<span class="muted">·</span>') + '</td>'; }).join('') + '<td class="c"><b>' + Object.keys(hs[h0]).reduce(function (t, k) { return t + hs[h0][k]; }, 0) + '</b></td></tr>'; }).join('') + '</tbody></table></div></div>';
+}
+
 /* ================= Raise a Concern ================= */
 var OTHERS = /^others/i;
 async function stationEmployees(prog) {   // the station's Active List (+ names in HR attendance for CAPAREL)
@@ -503,6 +642,7 @@ async function stationEmployees(prog) {   // the station's Active List (+ names 
 }
 function cutBanner(prog) {
   var c = currentCut(prog);
+  if (!c && S.me.role === 'station' && (S.stById[S.me.station_id] || {}).code === 'TEST') return '<div class="alert info cutban"><b>Test Station:</b> no cut-off is open, so your test concerns go to this week’s cut-off. Real stations wait for the Payroll team to open one.</div>';
   return c ? '<div class="alert info cutban">Open cut-off for ' + e(PROGS[prog === 'HO' ? 'HO' : prog]) + ': <b>' + e(plabel(c[0], c[1], true)) + '</b> · ⏱ ' + e(dueText(deadline(prog, c[0]))) + '</div>'
     : '<div class="alert warn cutban"><b>No cut-off is open right now.</b> The Payroll team opens it — you can raise concerns once it is open.</div>';
 }
@@ -528,15 +668,20 @@ PAGES.raise = async function () {
     await page('Raise a Concern', (st.name || '') + ' · ' + PROGS[prog], h0);
     return;
   }
-  var types = typesFor(prog); if (edit && types.indexOf(edit.type) < 0) types = [edit.type].concat(types);
+  var types = typesFor(prog);
   var EMP = null;
   if (isSC) {
     var list = await stationEmployees(prog), want = edit ? edit.emp_id : S.q.emp;
     EMP = list.filter(function (x) { return x.id === want; })[0] || (edit ? { id: edit.emp_id, name: edit.emp_name, pos: edit.position } : null);
     if (!EMP) { flash('That employee is not in your station’s list.', 'bad'); return go('raise'); }
   }
-  function splitDesc(tag, desc) { desc = String(desc || ''); return desc.indexOf(tag + ' — ') === 0 ? desc.slice(tag.length + 3) : (desc === tag ? '' : (OTHERS.test(tag) ? desc : '')); }
-  var ITEMS = edit ? itemsOf(edit).map(function (x) { return { d: x.d, t: edit.type, sp: splitDesc(edit.type, x.desc) }; }) : String(S.q.dates || '').split(',').filter(Boolean).map(function (d) { return { d: d, t: '', sp: '' }; });
+  function parseDesc(desc) {   // "Tag — specify" → { t, sp }
+    desc = String(desc || ''); var hit = types.filter(function (t) { return desc === t || desc.indexOf(t + ' — ') === 0; }).sort(function (a, b) { return b.length - a.length; })[0];
+    if (hit) return { t: hit, sp: desc.slice(hit.length + 3) };
+    if (desc) { types = types.concat([desc]); return { t: desc, sp: '' }; }
+    return { t: '', sp: '' };
+  }
+  var ITEMS = edit ? itemsOf(edit).map(function (x) { var pd = parseDesc(x.desc || edit.type); return { d: x.d, t: pd.t, sp: pd.sp }; }) : String(S.q.dates || '').split(',').filter(Boolean).map(function (d) { return { d: d, t: '', sp: '' }; });
   if (!ITEMS.length) ITEMS.push({ d: '', t: '', sp: '' });
   var depts = [];
   if (!isSC) { var dd = must(await sb.from('concerns').select('department').eq('seg', 'HO').neq('department', '').limit(1000)) || []; depts = Array.from(new Set(dd.map(function (x) { return x.department; }))).sort(); }
@@ -547,37 +692,60 @@ PAGES.raise = async function () {
   else h += '<div class="step-h"><span>1</span><div><h3>Department and employee</h3></div></div><div class="fgrid"><label class="span2">Department<input class="inp" name="department" list="depts" value="' + e(edit ? edit.department : '') + '" placeholder="e.g. Accounting, HR, Operations" required></label><datalist id="depts">' + depts.map(function (d) { return '<option value="' + e(d) + '">'; }).join('') + '</datalist>' +
     '<label class="span2">Employee full name<input class="inp" name="emp_name" value="' + e(edit ? edit.emp_name : '') + '" placeholder="Last name, First name Middle name" required></label>' +
     '<label>Employee ID<input class="inp" name="emp_id" value="' + e(edit ? edit.emp_id : '') + '" inputmode="numeric" placeholder="e.g. 2026001234"></label><label>Position<input class="inp" name="position" value="' + e(edit ? edit.position : '') + '" placeholder="e.g. Accounting Staff"></label></div>';
-  h += '</div><div class="card"><div class="step-h"><span>' + (isSC ? 1 : 2) + '</span><div><h3>Date and Description of Concern</h3><p class="muted small">Pick the date and its description (tagging). Tap <b>+ Add date</b> for more dates.</p></div></div>' +
-    '<div class="drows" id="drows"></div><div class="row"><button type="button" class="btn" id="addrow">+ Add date</button><span class="muted small" id="cutinfo"></span></div></div>' +
+  h += '</div><div class="card"><div class="step-h"><span>' + (isSC ? 1 : 2) + '</span><div><h3>Date and Description of Concern</h3><p class="muted small">Pick the date and its description (tagging). Tap <b>+ Add date</b> for more dates. Dates in different payroll cut-offs are saved as separate concerns — automatically.</p></div></div>' +
+    '<div class="drows" id="drows"></div><div class="row"><button type="button" class="btn" id="addrow">+ Add date</button></div><div class="split" id="cutinfo"></div></div>' +
     (prog === 'CAP' ? '<div class="card attsum hidden" id="attpanel"></div>' : '') +
     '<div class="actbar"><a class="btn ghost" href="' + (edit ? '#/view?id=' + edit.id : isSC ? '#/raise' : '#/mine') + '">Cancel</a><button class="btn red big" type="submit">' + (edit ? (edit.status === 'Returned' ? 'Save & submit again →' : 'Save changes') : 'Submit concern →') + '</button></div></form>';
   var pg = await page(edit ? 'Edit ' + ref(edit.id) : 'Raise a Concern', isSC ? (st.name || '') + ' · ' + PROGS[prog] : 'Head-Office Employees', h);
-  var form = $('#raise', pg), panel = $('#attpanel', pg), box = $('#drows', pg), ATT = null, browse = '';
+  var form = $('#raise', pg), panel = $('#attpanel', pg), box = $('#drows', pg), ATT = null, browse = '', HAVE = {}, warned = {};
 
+  // ----- concerns already raised for this employee (to stop repeats)
+  async function loadHave() {
+    var id = isSC ? EMP.id : form.emp_id.value.trim(), nm = isSC ? EMP.name : form.emp_name.value.trim(); HAVE = {};
+    if (!id && nm.length < 5) { drawRows(); return; }
+    var q0 = sb.from('concerns').select('id,dates,items,type,final_items,status,outcome').eq('prog', prog).neq('status', 'Rejected');
+    q0 = id ? q0.eq('emp_id', id) : q0.ilike('emp_name', nm);
+    (must(await q0) || []).forEach(function (c) { if (edit && c.id === edit.id) return; effItems(c).forEach(function (x) { HAVE[x.d] = { id: c.id, desc: x.desc, st: stText(c) }; }); });
+    drawRows();
+  }
   // ----- Date + Description of Concern (tagging) rows
   function sync() { $$('.drow', box).forEach(function (r, i) { ITEMS[i] = { d: $('input[type=date]', r).value, t: $('select', r).value, sp: $('.dr-sp input', r) ? $('.dr-sp input', r).value : (ITEMS[i] || {}).sp || '' }; }); }
   function dates() { return ITEMS.map(function (x) { return x.d; }).filter(Boolean).sort(); }
+  function issue(x, i) {
+    if (!x.d) return null; if (x.d > today()) return ['bad', md(x.d) + ' has not happened yet.'];
+    var hv = HAVE[x.d]; if (hv) return ['dup', 'Already raised in ' + ref(hv.id) + ' · ' + (hv.desc || '') + ' · ' + hv.st, hv.id];
+    for (var j = 0; j < i; j++) if (ITEMS[j].d === x.d) return ['dup', md(x.d) + ' is already on line ' + (j + 1) + '. One description per date.'];
+    return null;
+  }
   function drawRows(focus) {
     box.innerHTML = ITEMS.map(function (x, i) {
-      var dd = x.d ? D(x.d) : null, oth = OTHERS.test(x.t) && !/delivery/i.test(x.t);
-      return '<div class="drow v3"><div class="dr-n">' + (i + 1) + '</div><label class="dr-d">Date<input class="inp" type="date" max="' + today() + '" value="' + e(x.d) + '" required><small>' + (dd ? DAYL[dd.getDay()] : '&nbsp;') + '</small></label>' +
+      var dd = x.d ? D(x.d) : null, oth = OTHERS.test(x.t) && !/delivery/i.test(x.t), is = issue(x, i), pp = x.d ? payPeriod(prog, x.d) : null;
+      return '<div class="drow v3' + (is ? ' has-' + is[0] : '') + '"><div class="dr-n">' + (i + 1) + '</div><label class="dr-d">Date<input class="inp" type="date" max="' + today() + '" value="' + e(x.d) + '" required><small>' + (dd ? DAYL[dd.getDay()] + (pp ? ' · <span class="paychip">Payroll ' + e(plabel(pp[0], pp[1])) + '</span>' : '') : '&nbsp;') + '</small></label>' +
         '<label class="dr-t">Description of Concern<select class="inp" required><option value="">Pick the description…</option>' + types.map(function (t, k) { return '<option value="' + e(t) + '"' + (x.t === t ? ' selected' : '') + '>' + (k + 1) + '. ' + e(t) + '</option>'; }).join('') + '</select>' +
         (oth ? '<span class="dr-sp"><input class="inp" value="' + e(x.sp) + '" placeholder="Specify the concern" maxlength="200"></span>' : '') + '</label>' +
-        '<button type="button" class="dr-x" data-rm="' + i + '" title="Remove this date" aria-label="Remove this date"' + (ITEMS.length < 2 ? ' disabled' : '') + '>×</button></div>';
+        '<button type="button" class="dr-x" data-rm="' + i + '" title="Remove this date" aria-label="Remove this date"' + (ITEMS.length < 2 ? ' disabled' : '') + '>×</button>' +
+        (is ? '<div class="dr-warn">' + (is[0] === 'dup' ? '⚠ ' : '') + e(is[1]) + (is[2] ? ' <a href="#/view?id=' + is[2] + '">Open it →</a>' : '') + '</div>' : '') + '</div>';
     }).join('');
     if (focus !== undefined) { var t = $$('.drow', box)[focus]; if (t) $('input', t).focus(); }
     info(); drawAtt();
   }
+  function groupsOf(items) { var g = {}; items.forEach(function (x) { if (!x.d) return; var pp = payPeriod(prog, x.d); (g[pp[0]] = g[pp[0]] || { s: pp[0], e: pp[1], it: [] }).it.push(x); }); return g; }
   function info() {
-    var el = $('#cutinfo', pg), tags = {}; ITEMS.forEach(function (x) { if (x.t) tags[x.t] = 1; }); var n = Object.keys(tags).length;
-    if (edit) { el.innerHTML = 'Cut-off <b>' + e(cperiod(edit, true)) + '</b>'; return; }
-    var c = currentCut(prog); el.innerHTML = (c ? 'Goes to the cut-off <b>' + e(plabel(c[0], c[1], true)) + '</b>' : '<b class="bad">No cut-off is open</b>') + (n > 1 ? ' · ' + n + ' descriptions → saved as ' + n + ' concerns' : '');
+    var el = $('#cutinfo', pg), g = groupsOf(ITEMS), ks = Object.keys(g).sort().reverse(), c = currentCut(prog);
+    var top = edit ? 'Raised in cut-off <b>' + e(cperiod(edit, true)) + '</b>' : (c ? 'Goes to the open cut-off <b>' + e(plabel(c[0], c[1], true)) + '</b>' : '<b class="bad">No cut-off is open</b>');
+    if (!ks.length) { el.innerHTML = '<span class="muted small">' + top + '</span>'; return; }
+    el.innerHTML = '<div class="sp-h"><span class="muted small">' + top + '</span><b>' + (ks.length > 1 ? '✂ ' + ks.length + ' payroll cut-offs → saved as ' + ks.length + ' separate concerns' : '1 payroll cut-off → 1 concern') + '</b></div><div class="sp-list">' +
+      ks.map(function (k, n) { var G = g[k]; return '<div class="sp-c"><i>' + (n + 1) + '</i><div><b>Payroll cut-off ' + e(plabel(G.s, G.e, true)) + '</b><span>' + G.it.map(function (x) { return e(dshort(x.d)) + (x.t ? ' – ' + e(x.t) : ''); }).join(' · ') + '</span></div></div>'; }).join('') + '</div>';
   }
   box.addEventListener('input', function () { sync(); info(); });
-  box.addEventListener('change', function (ev) { sync(); if (ev.target.type === 'date' || ev.target.tagName === 'SELECT') drawRows(); });
+  box.addEventListener('change', function (ev) {
+    sync(); if (ev.target.type === 'date' || ev.target.tagName === 'SELECT') drawRows();
+    if (ev.target.type === 'date') { var d = ev.target.value, hv = HAVE[d]; if (hv && !warned[d]) { warned[d] = 1; toast('⚠ <b>Already raised:</b> ' + e(md(d)) + ' is in ' + ref(hv.id) + ' (' + e(hv.st) + '). Re-raise it instead of raising it again.', true); } }
+  });
   box.addEventListener('click', function (ev) { var b = ev.target.closest('[data-rm]'); if (!b) return; sync(); ITEMS.splice(+b.dataset.rm, 1); if (!ITEMS.length) ITEMS.push({ d: '', t: '', sp: '' }); drawRows(); });
   $('#addrow', pg).onclick = function () { sync(); var last = ITEMS[ITEMS.length - 1] || {}; ITEMS.push({ d: '', t: last.t || '', sp: '' }); drawRows(ITEMS.length - 1); };
-  function addDate(d) { sync(); if (dates().indexOf(d) >= 0) { toast(md(d) + ' is already in the list.'); return; } var empty = ITEMS.filter(function (x) { return !x.d; })[0], last = ITEMS[ITEMS.length - 1] || {}; if (empty) empty.d = d; else ITEMS.push({ d: d, t: last.t || '', sp: '' }); drawRows(ITEMS.findIndex(function (x) { return x.d === d; })); }
+  function addDate(d) { sync(); if (dates().indexOf(d) >= 0) { toast(md(d) + ' is already in the list.'); return; } if (HAVE[d]) toast('⚠ <b>Already raised:</b> ' + e(md(d)) + ' is in ' + ref(HAVE[d].id) + '. Re-raise it instead.', true); var empty = ITEMS.filter(function (x) { return !x.d; })[0], last = ITEMS[ITEMS.length - 1] || {}; if (empty) empty.d = d; else ITEMS.push({ d: d, t: last.t || '', sp: '' }); drawRows(ITEMS.findIndex(function (x) { return x.d === d; })); }
+  if (!isSC) ['emp_id', 'emp_name'].forEach(function (n) { form[n].addEventListener('change', loadHave); });
 
   // ----- HR attendance summary (all weeks that have a date of the concern)
   var INFO = ['company', 'employee', 'biometrics id', 'employee name', 'location', 'position title', 'date hired'], SUMK = ['work', 'late', 'ot', 'nd', 'ut', 'present', 'absent', 'halfday'];
@@ -625,41 +793,36 @@ PAGES.raise = async function () {
   }
   if (panel) panel.addEventListener('click', function (ev) { var tr = ev.target.closest('tr.can'); if (!tr) return; var d = tr.dataset.d; sync(); if (dates().indexOf(d) >= 0) { ITEMS = ITEMS.filter(function (z) { return z.d !== d; }); if (!ITEMS.length) ITEMS.push({ d: '', t: '', sp: '' }); drawRows(); } else addDate(d); });
   if (panel && EMP) loadAtt(EMP.id);
-  drawRows();
+  drawRows(); loadHave();
 
-  // ----- save: one concern per description (tagging)
+  // ----- save: one concern per payroll cut-off (each date keeps its own description)
   form.onsubmit = async function (ev) {
     ev.preventDefault(); sync();
-    var f = form, errs = [], items = ITEMS.filter(function (x) { return x.d || x.t; }), ds = items.map(function (x) { return x.d; }).filter(Boolean);
+    var f = form, errs = [], items = ITEMS.filter(function (x) { return x.d || x.t; });
     if (!isSC) { if (!f.department.value.trim()) errs.push('Type the department.'); if (f.emp_name.value.trim().length < 3) errs.push('Type the employee’s full name.'); }
+    if (!isSC) await loadHave();
     if (!items.length) errs.push('Add at least one date.');
-    items.forEach(function (x, i) { if (!x.d) errs.push('Line ' + (i + 1) + ': pick the date.'); else if (x.d > today()) errs.push('Line ' + (i + 1) + ': ' + md(x.d) + ' has not happened yet.'); if (!x.t) errs.push('Line ' + (i + 1) + ': pick the description of concern.'); else if (OTHERS.test(x.t) && !/delivery/i.test(x.t) && x.sp.trim().length < 3) errs.push('Line ' + (i + 1) + ': specify the concern for “' + x.t + '”.'); });
-    var seen = {}; items.forEach(function (x) { var k = x.d + '|' + x.t; if (x.d && x.t && seen[k]) errs.push(md(x.d) + ' is listed twice with the same description.'); seen[k] = 1; });
-    if (!edit && !currentCut(prog)) errs.push(ERR.NO_OPEN_CUTOFF);
+    items.forEach(function (x, i) { if (!x.d) errs.push('Line ' + (i + 1) + ': pick the date.'); if (!x.t) errs.push('Line ' + (i + 1) + ': pick the description of concern.'); else if (OTHERS.test(x.t) && !/delivery/i.test(x.t) && x.sp.trim().length < 3) errs.push('Line ' + (i + 1) + ': specify the concern for “' + x.t + '”.'); var is = issue(x, i); if (is) errs.push('Line ' + (i + 1) + ': ' + is[1]); });
+    if (!edit && !currentCut(prog) && !(isSC && st.code === 'TEST')) errs.push(ERR.NO_OPEN_CUTOFF);
+    if (errs.length) { $('#rerr', pg).innerHTML = '<div class="alert bad"><b>Please fix:</b><ul>' + errs.map(function (x) { return '<li>' + e(x) + '</li>'; }).join('') + '</ul></div>'; window.scrollTo(0, 0); if (errs.some(function (x) { return /Already raised|already on line/.test(x); })) toast('⚠ Some dates are already raised. Remove them or re-raise the old concern.', true); return; }
     var base = { seg: isSC ? 'SC' : 'HO', prog: prog, station_id: isSC ? S.me.station_id : null, department: isSC ? '' : f.department.value.trim(), emp_id: isSC ? EMP.id : f.emp_id.value.trim(),
       emp_name: isSC ? EMP.name : f.emp_name.value.trim(), position: isSC ? (EMP.pos || '') : f.position.value.trim() };
-    var groups = {}; items.forEach(function (x) { if (x.t) (groups[x.t] = groups[x.t] || []).push(x); });
-    var tags = Object.keys(groups);
-    if (!errs.length) {
-      var same = must(await sb.from('concerns').select('id,dates,type').eq('prog', prog).in('type', tags).neq('status', 'Rejected').eq(base.emp_id ? 'emp_id' : 'emp_name', base.emp_id || base.emp_name)) || [];
-      tags.forEach(function (t) { groups[t].forEach(function (x) { var hit = same.filter(function (c) { return c.type === t && (!edit || c.id !== edit.id) && String(c.dates).split(',').indexOf(x.d) >= 0; })[0]; if (hit) errs.push(md(x.d) + ' · ' + t + ' is already raised in ' + ref(hit.id) + '. Re-raise ' + ref(hit.id) + ' instead, or remove the date.'); }); });
-    }
-    if (errs.length) { $('#rerr', pg).innerHTML = '<div class="alert bad"><b>Please fix:</b><ul>' + errs.map(function (x) { return '<li>' + e(x) + '</li>'; }).join('') + '</ul></div>'; window.scrollTo(0, 0); return; }
-    var company = isSC ? (st.company || '') : 'Head Office', ids = [];
+    var groups = groupsOf(items), keys = Object.keys(groups).sort(), company = isSC ? (st.company || '') : 'Head Office', ids = [];
     try {
       busy(true, 'Saving…');
       if (isSC) { var ec = must(await sb.from('employees').select('company').eq('emp_id', base.emp_id).maybeSingle()); if (ec && ec.company) company = ec.company; }
-      var mainTag = edit ? (groups[edit.type] ? edit.type : tags[0]) : null;
-      for (var g = 0; g < tags.length; g++) {
-        var t = tags[g], its = groups[t].map(function (x) { return { d: x.d, desc: t + (x.sp.trim() ? ' — ' + x.sp.trim() : '') }; }).sort(function (a, b) { return a.d.localeCompare(b.d); }), dl = its.map(function (x) { return x.d; });
-        var row = Object.assign({}, base, { type: t, items: its, dates: dl.join(','), concern_date: dl[0], details: its.map(function (x) { return md(x.d) + ': ' + x.desc; }).join('\n'), company: company, status: 'Submitted' });
-        if (edit && t === mainTag) { must(await sb.from('concerns').update(row).eq('id', edit.id)); ids.push(edit.id); if (edit.status !== 'Submitted') await logAct(edit.id, edit.status === 'Returned' ? 'Fixed and submitted again' : 'Submitted'); }
-        else { var cc = currentCut(prog) || [edit.cutoff, edit.cutoff_end]; row.cutoff = cc[0]; row.cutoff_end = cc[1]; var nid = must(await sb.from('concerns').insert(row).select('id').single()).id; ids.push(nid); await logAct(nid, 'Raised and submitted', edit ? 'Split from ' + ref(edit.id) : null); }
+      var mainKey = edit ? (groups[edit.pay_s] ? edit.pay_s : keys[keys.length - 1]) : null;
+      for (var g = keys.length - 1; g >= 0; g--) {
+        var G = groups[keys[g]], its = G.it.map(function (x) { return { d: x.d, desc: x.t + (x.sp.trim() ? ' — ' + x.sp.trim() : '') }; }).sort(function (a, b) { return a.d.localeCompare(b.d); }), dl = its.map(function (x) { return x.d; });
+        var tg = Array.from(new Set(G.it.map(function (x) { return x.t; })));
+        var row = Object.assign({}, base, { type: tg.join('; '), items: its, dates: dl.join(','), concern_date: dl[0], details: its.map(function (x) { return md(x.d) + ': ' + x.desc; }).join('\n'), company: company, status: 'Submitted' });
+        if (edit && keys[g] === mainKey) { must(await sb.from('concerns').update(row).eq('id', edit.id)); ids.unshift(edit.id); if (edit.status !== 'Submitted') await logAct(edit.id, edit.status === 'Returned' ? 'Fixed and submitted again' : 'Submitted'); }
+        else { var nid = must(await sb.from('concerns').insert(row).select('id').single()).id; ids.push(nid); await logAct(nid, 'Raised and submitted', edit ? 'Split from ' + ref(edit.id) + ' (another payroll cut-off)' : (keys.length > 1 ? 'Payroll cut-off ' + plabel(G.s, G.e, true) : null)); }
       }
     } catch (er) { busy(false); $('#rerr', pg).innerHTML = '<div class="alert bad">' + e(errText(er)) + (ids.length ? '<br>Saved so far: ' + ids.map(ref).join(', ') : '') + '</div>'; window.scrollTo(0, 0); return; }
     busy(false);
-    flash(edit ? '✓ ' + ref(edit.id) + ' saved. Your changes are in its history.' + (ids.length > 1 ? ' New: ' + ids.slice(1).map(ref).join(', ') + '.' : '') : '✓ Submitted to the Payroll team: <b>' + ids.map(ref).join(', ') + '</b>' + (ids.length > 1 ? ' (one per description)' : '') + '. <a href="#/raise">Raise another →</a>');
-    go('view', { id: ids[0] });
+    flash(edit ? '✓ ' + ref(edit.id) + ' saved. Your changes are in its history.' + (ids.length > 1 ? ' New (other payroll cut-off): ' + ids.slice(1).map(ref).join(', ') + '.' : '') : '✓ Submitted to the Payroll team: <b>' + ids.map(ref).join(', ') + '</b>' + (ids.length > 1 ? ' — one per payroll cut-off' : '') + '. <a href="#/raise">Raise another →</a>');
+    go(edit || ids.length === 1 ? 'view' : 'mine', edit || ids.length === 1 ? { id: ids[0] } : null);
   };
 };
 
@@ -694,9 +857,9 @@ PAGES.view = async function () {
   var h = '<div class="vtop"><div>' + badge(c.status) + ' ' + obadge(c.outcome) + rrbadge(c) + '</div><div class="row">' + (admin && S.q.q ? '<span class="muted small">' + queue + ' left to validate</span>' : '') + '<a class="btn sm ghost" href="javascript:history.back()">← Back</a></div></div><div class="vgrid"><div>' +
     '<div class="card"><div class="emp"><div class="av">' + e((c.emp_name || '?')[0].toUpperCase()) + '</div><div><h2>' + e(c.emp_name) + '</h2><p class="muted">' + e([c.emp_id ? 'ID ' + c.emp_id : '', c.position].filter(Boolean).join(' · ')) + '</p></div></div><dl class="facts">' +
     '<div><dt>' + (c.seg === 'SC' ? 'Station' : 'Department') + '</dt><dd>' + e(place(c)) + '</dd></div><div><dt>Company</dt><dd>' + e(c.company) + '</dd></div>' +
-    '<div><dt>Payroll cut-off</dt><dd>' + pbadge(c.prog) + ' ' + e(cperiod(c, true)) + '</dd></div><div><dt>Raised</dt><dd>' + e(c.submitted_at ? dtime(c.submitted_at) : 'Not yet submitted') + '</dd></div>' +
-    '<div class="wide"><dt>Kind of concern</dt><dd><b>' + e(c.final_type || c.type) + '</b>' + (c.final_type && c.final_type !== c.type ? '<br><small class="chg">Raised as “' + e(c.type) + '” — corrected by the Payroll team</small>' : '') + '</dd></div></dl>' +
-    '<div class="tw"><table class="t ditems"><thead><tr><th>#</th><th>Date</th><th>Description of Concern</th></tr></thead><tbody>' + it.map(function (x, i) { var d = D(x.d); return '<tr><td>' + (i + 1) + '</td><td class="nowrap"><b>' + DAY[d.getDay()] + ', ' + e(mdy(x.d)) + '</b></td><td>' + e(x.desc || '') + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
+    '<div><dt>Payroll cut-off</dt><dd>' + pbadge(c.prog) + ' <b>' + e(paylabel(c, true)) + '</b></dd></div><div><dt>Raised in cut-off</dt><dd>' + e(cperiod(c, true)) + '</dd></div>' +
+    '<div><dt>HDI code</dt><dd><span class="hdi">' + e(hdiOf(c)) + '</span> ' + e(hdiName(hdiOf(c))) + '</dd></div><div><dt>Raised</dt><dd>' + e(c.submitted_at ? dtime(c.submitted_at) : 'Not yet submitted') + '</dd></div></dl>' +
+    '<div class="tw"><table class="t ditems"><thead><tr><th>#</th><th>Date</th><th>Description of Concern</th></tr></thead><tbody>' + effItems(c).map(function (x, i) { var d = D(x.d), o = (it.filter(function (y) { return y.d === x.d; })[0] || {}).desc; return '<tr><td>' + (i + 1) + '</td><td class="nowrap"><b>' + DAY[d.getDay()] + ', ' + e(mdy(x.d)) + '</b></td><td>' + e(x.desc || '') + (o && o !== x.desc ? '<small class="chg">Raised as “' + e(o) + '” — corrected by the Payroll team</small>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
   if (att.length) {
     var skip = ['company', 'employee', 'biometrics id', 'employee name', 'location', 'position title', 'date hired'], cols = [];
     head.forEach(function (x, n) { if (skip.indexOf(String(x).toLowerCase()) < 0) cols.push(n); });
@@ -709,13 +872,13 @@ PAGES.view = async function () {
   if (c.outcome && !admin) h += '<div class="card outcome"><h3>HR result</h3><p>' + obadge(c.outcome) + (c.amount !== null && c.outcome === 'With Add-back' ? ' <b class="amt">' + peso(c.amount) + '</b>' : '') + '</p>' + (c.hr_remarks ? '<p class="muted">HR remarks: ' + e(c.hr_remarks) + '</p>' : '') + '</div>';
   h += '</div><div>';
   if (admin && ['Submitted', 'Returned', 'Rejected'].indexOf(c.status) >= 0) {
-    var tl = typesFor(c.prog); if (tl.indexOf(c.type) < 0) tl = [c.type].concat(tl);
+    var tl = typesFor(c.prog), cur = effItems(c);
     h += '<div class="card act"><h3>Validate this concern</h3>' + (c.reraise_count ? '<div class="alert warn small">↻ Re-raised ' + c.reraise_count + ' time(s) — see the note in the history.</div>' : '') + (dupes.length ? '<div class="alert warn small">Same employee and date also in: ' + dupes.map(function (d) { return '<a href="#/view?id=' + d.id + '">' + ref(d.id) + '</a> (' + e(d.status) + ')'; }).join(' ') + '</div>' : '') +
-      '<form class="form" id="af"><label>Tagging (correct it if needed)<select class="inp" name="final_type">' + tl.map(function (t) { return '<option' + ((c.final_type || c.type) === t ? ' selected' : '') + '>' + e(t) + '</option>'; }).join('') + '</select></label>' +
-      '<label>Note (optional for Validate, needed for Return / Reject)<textarea class="inp" name="note" rows="3" placeholder="e.g. Checked in HDI: only one log 6:03 AM. Please file OB."></textarea></label>' +
+      '<form class="form" id="af"><div class="tagfix"><b>Tagging per date (correct it if needed)</b>' + cur.map(function (x, i) { var opts = tl.indexOf(x.desc) < 0 ? [x.desc].concat(tl) : tl; return '<label class="tf-r"><span>' + e(dshort(x.d)) + '</span><select class="inp sm" data-fix="' + i + '">' + opts.map(function (t) { return '<option' + (x.desc === t ? ' selected' : '') + '>' + e(t) + '</option>'; }).join('') + '</select></label>'; }).join('') + '</div>' +
+      '<label>Note (goes to HR’s Notes column · needed for Return / Reject)<textarea class="inp" name="note" rows="3" placeholder="e.g. Checked in HDI: only one log 6:03 AM. Please file OB."></textarea></label>' +
       '<div class="btnrow"><button class="btn green" type="button" data-do="validate">✓ Validate</button>' + (c.status === 'Submitted' ? '<button class="btn amber" type="button" data-do="return">↩ Return</button><button class="btn ghost danger" type="button" data-do="reject">✕ Reject</button>' : '') + '</div><p class="muted small">After you choose, the next concern to validate opens.</p></form></div>';
   } else if (admin && c.status === 'Validated') {
-    h += '<div class="card act"><h3>Validated</h3><p class="muted">Waiting to be endorsed to HR for the ' + e(PROGS[c.prog]) + ' cut-off ' + e(cperiod(c, true)) + '.</p><div class="btnrow"><a class="btn" href="#/endorse' + qs({ prog: c.prog, cut: c.cutoff }) + '">Go to Endorse to HR</a><button class="btn ghost" type="button" data-do="reopen">Undo validation</button></div></div>';
+    h += '<div class="card act"><h3>Validated</h3><p class="muted">Waiting to be endorsed to HR with the ' + e(PROGS[c.prog]) + ' concerns raised in ' + e(cperiod(c, true)) + ' (payroll cut-off ' + e(paylabel(c, true)) + ').</p><div class="btnrow"><a class="btn" href="#/endorse' + qs({ prog: c.prog, cut: c.cutoff }) + '">Go to Endorse to HR</a><button class="btn ghost" type="button" data-do="reopen">Undo validation</button></div></div>';
   } else if (admin && c.status === 'Endorsed') {
     h += '<div class="card act"><h3>HR result</h3><p class="muted small">Update it when HR replies. The ' + (c.seg === 'HO' ? 'user' : 'station') + ' sees it right away.</p><form class="form" id="hf"><label>Result<select class="inp" name="out"><option value="">— waiting for HR —</option>' + OUTCOMES.map(function (o) { return '<option' + (c.outcome === o ? ' selected' : '') + '>' + o + '</option>'; }).join('') + '</select></label>' +
       '<label>Amount for add-back<input class="inp" name="amt" inputmode="decimal" value="' + (c.amount !== null ? (+c.amount).toFixed(2) : '') + '" placeholder="0.00"></label><label>HR remarks<input class="inp" name="rem" value="' + e(c.hr_remarks || '') + '" placeholder="e.g. Paid on Dec 15 payroll"></label><button class="btn red">Save HR result</button>' + (c.batch_id ? ' <a class="btn ghost" href="#/batch?id=' + c.batch_id + '">Open the batch</a>' : '') + '</form></div>';
@@ -737,7 +900,11 @@ PAGES.view = async function () {
     var d = b.dataset.do, f = $('#af', pg), note = f ? f.note.value.trim() : '';
     try {
       if (d === 'reraise') { if (await reraise(c)) route(); return; }
-      if (d === 'validate') { var ft = f.final_type.value; await run('Saving…', async function () { must(await sb.from('concerns').update({ status: 'Validated', final_type: ft === c.type ? '' : ft, admin_note: note || null, reviewed_by: S.me.id, reviewed_at: new Date().toISOString() }).eq('id', id)); await logAct(id, 'Validated', ((ft !== c.type ? 'Tagging corrected to: ' + ft + '. ' : '') + note).trim()); }); flash(ref(id) + ' validated.'); var n = await nextSub(); return n ? go('view', { id: n, q: 1 }) : go('validate'); }
+      if (d === 'validate') {
+        var fixed = effItems(c).map(function (x, i) { return { d: x.d, desc: $('[data-fix="' + i + '"]', f).value }; }), orig = itemsOf(c), changed = fixed.filter(function (x) { var o = orig.filter(function (y) { return y.d === x.d; })[0]; return !o || o.desc !== x.desc; });
+        var fi = changed.length ? fixed : null, ft = fi ? Array.from(new Set(fixed.map(function (x) { return x.desc; }))).join('; ') : '';
+        await run('Saving…', async function () { must(await sb.from('concerns').update({ status: 'Validated', final_items: fi, final_type: ft, admin_note: note || null, reviewed_by: S.me.id, reviewed_at: new Date().toISOString() }).eq('id', id)); await logAct(id, 'Validated', ((changed.length ? 'Tagging corrected: ' + changed.map(function (x) { return dshort(x.d) + ' → ' + x.desc; }).join('; ') + '. ' : '') + note).trim()); });
+        flash(ref(id) + ' validated.'); var n = await nextSub(); return n ? go('view', { id: n, q: 1 }) : go('validate'); }
       if (d === 'return' || d === 'reject') {
         if (note.length < 3) return toast('Write a note so the ' + (c.seg === 'HO' ? 'user' : 'station') + ' knows what to fix.', true);
         if (d === 'reject' && !confirm('Reject this concern? The ' + (c.seg === 'HO' ? 'user' : 'station') + ' will see your note.')) return;
@@ -745,35 +912,43 @@ PAGES.view = async function () {
         await run('Saving…', async function () { must(await sb.from('concerns').update({ status: st, admin_note: note, reviewed_by: S.me.id, reviewed_at: new Date().toISOString() }).eq('id', id)); await logAct(id, st === 'Returned' ? 'Returned' : 'Rejected', note); });
         flash(ref(id) + ' ' + st.toLowerCase() + '.'); var n2 = await nextSub(); return n2 ? go('view', { id: n2, q: 1 }) : go('validate');
       }
-      if (d === 'reopen') { await run('Saving…', async function () { must(await sb.from('concerns').update({ status: 'Submitted', final_type: '' }).eq('id', id)); await logAct(id, 'Moved back to “to be validated”'); }); return route(); }
+      if (d === 'reopen') { await run('Saving…', async function () { must(await sb.from('concerns').update({ status: 'Submitted', final_type: '', final_items: null }).eq('id', id)); await logAct(id, 'Moved back to “to be validated”'); }); return route(); }
     } catch (er) {}
   }; });
 };
 
-/* ================= Validate ================= */
+/* ================= Validate: by HDI code and payroll cut-off ================= */
+function hdiChips(list, cur, link) {
+  var n = {}; list.forEach(function (c) { var k = hdiOf(c); n[k] = (n[k] || 0) + 1; });
+  return '<div class="hdichips"><a href="' + link('') + '" class="' + (!cur ? 'on' : '') + '"><b>All HDI codes</b><small>' + list.length + '</small></a>' + Object.keys(n).sort(function (a, b) { return hdiRank(a) - hdiRank(b) || a.localeCompare(b); }).map(function (k) { return '<a href="' + link(k) + '" class="' + (cur === k ? 'on' : '') + '" title="' + e(hdiName(k)) + '"><b>' + e(k) + '</b><small>' + n[k] + '</small></a>'; }).join('') + '</div>';
+}
 PAGES.validate = async function () {
-  var progs = ALLPROGS, prog = progs.indexOf(S.q.prog) >= 0 ? S.q.prog : '', cut = S.q.cut || '', grp = S.q.grp || '', text = (S.q.q || '').toLowerCase();
+  var progs = ALLPROGS, prog = progs.indexOf(S.q.prog) >= 0 ? S.q.prog : '', cut = S.q.cut || '', grp = S.q.grp || '', text = (S.q.q || '').toLowerCase(), hdi = S.q.hdi || '', pay = S.q.pay || '';
   var all = await fetchAll(function () { return sb.from('concerns').select(LISTCOLS).eq('status', 'Submitted'); });
   var pn = {}; all.forEach(function (c) { pn[c.prog] = (pn[c.prog] || 0) + 1; });
-  var inP = all.filter(function (c) { return !prog || c.prog === prog; }), cuts = {};
+  var inP = all.filter(function (c) { return !prog || c.prog === prog; }), cuts = {}, pays = {};
   inP.forEach(function (c) { var k = c.prog + '|' + c.cutoff; cuts[k] = cuts[k] || { prog: c.prog, cutoff: c.cutoff, end: c.cutoff_end, n: 0 }; cuts[k].n++; });
-  var rows = inP.filter(function (c) {
-    if (cut && c.cutoff !== cut) return false; if (grp && grpOf(c) !== grp) return false;
-    if (text && [c.emp_name, place(c), c.details, c.department].join(' ').toLowerCase().indexOf(text) < 0) return false; return true;
-  }).sort(function (a, b) { return a.prog.localeCompare(b.prog) || a.cutoff.localeCompare(b.cutoff) || ((S.stById[a.station_id] || {}).no || 0) - ((S.stById[b.station_id] || {}).no || 0) || a.emp_name.localeCompare(b.emp_name); });
+  var inC = inP.filter(function (c) { return !cut || c.cutoff === cut; });
+  inC.forEach(function (c) { var pp = payOf(c); pays[pp[0]] = pays[pp[0]] || { s: pp[0], e: pp[1], n: 0 }; pays[pp[0]].n++; });
+  var pre = inC.filter(function (c) { if (pay && payOf(c)[0] !== pay) return false; if (grp && grpOf(c) !== grp) return false; if (text && [c.emp_name, place(c), c.details, c.department, c.emp_id].join(' ').toLowerCase().indexOf(text) < 0) return false; return true; });
+  var rows = pre.filter(function (c) { return !hdi || hdiOf(c) === hdi; });
+  var cur = { prog: prog, cut: cut, grp: grp, q: S.q.q || '', hdi: hdi, pay: pay };
+  function link(k, v) { var o = Object.assign({}, cur); o[k] = v; if (k === 'prog') { o.cut = ''; o.pay = ''; o.hdi = ''; } if (k === 'cut') o.pay = ''; return '#/validate' + qs(o); }
   var h = concernsTabs('validate');
-  if (progs.length > 1) h += '<div class="segtabs big"><a href="#/validate" class="' + (!prog ? 'on' : '') + '">All <small>' + all.length + '</small></a>' + progs.map(function (pg) { return '<a href="#/validate?prog=' + pg + '" class="' + (prog === pg ? 'on' : '') + '">' + e(PROGS[pg]) + ' <small>' + (pn[pg] || 0) + '</small></a>'; }).join('') + '</div>';
+  h += '<div class="segtabs big"><a href="' + link('prog', '') + '" class="' + (!prog ? 'on' : '') + '">All <small>' + all.length + '</small></a>' + progs.map(function (pg) { return '<a href="' + link('prog', pg) + '" class="' + (prog === pg ? 'on' : '') + '">' + e(PROGS[pg]) + ' <small>' + (pn[pg] || 0) + '</small></a>'; }).join('') + '</div>';
   if (!all.length) h += '<div class="done-box"><div>✓</div><h2>All caught up</h2><p class="muted">No concern is waiting to be validated.</p><a class="btn" href="#/endorse">Go to Endorse to HR →</a></div>';
   else {
-    h += '<div class="segtabs"><a href="#/validate' + qs({ prog: prog }) + '" class="' + (!cut ? 'on' : '') + '">All cut-offs <small>' + inP.length + '</small></a>' + Object.keys(cuts).sort().map(function (k) { var x = cuts[k]; return '<a href="#/validate' + qs({ prog: x.prog, cut: x.cutoff }) + '" class="' + (cut === x.cutoff && prog === x.prog ? 'on' : '') + '">' + (progs.length > 1 ? e(PROGS[x.prog]) + ' · ' : '') + e(plabel(x.cutoff, x.end)) + ' <small>' + x.n + '</small></a>'; }).join('') + '</div>' +
-      '<form class="filters" id="vf"><input class="inp" type="search" name="q" value="' + e(S.q.q || '') + '" placeholder="Search employee, station, department, description…">' +
-      (prog !== 'HO' ? '<select class="inp" name="grp"><option value="">All groups</option>' + GROUPS.map(function (g) { return '<option value="' + g + '"' + (grp === g ? ' selected' : '') + '>' + g + ' (' + inP.filter(function (c) { return grpOf(c) === g; }).length + ')</option>'; }).join('') + '</select>' : '') +
-      '<button class="btn">Filter</button>' + (rows.length ? '<a class="btn red" href="#/view?id=' + rows[0].id + '&q=1">Start one by one →</a>' : '') + '</form>' +
+    h += '<div class="segtabs"><span class="st-l">Raised in</span><a href="' + link('cut', '') + '" class="' + (!cut ? 'on' : '') + '">All cut-offs <small>' + inP.length + '</small></a>' + Object.keys(cuts).sort().reverse().map(function (k) { var x = cuts[k]; return '<a href="' + link('cut', x.cutoff) + '" class="' + (cut === x.cutoff ? 'on' : '') + '">' + (!prog ? e(PROGS[x.prog]) + ' · ' : '') + e(plabel(x.cutoff, x.end)) + ' <small>' + x.n + '</small></a>'; }).join('') + '</div>' +
+      hdiChips(pre, hdi, function (v) { return link('hdi', v); }) +
+      '<form class="filters" id="vf"><input class="inp" type="search" name="q" value="' + e(S.q.q || '') + '" placeholder="Search employee, ID, station, department, description…">' +
+      '<select class="inp" name="pay"><option value="">All payroll cut-offs</option>' + Object.keys(pays).sort().reverse().map(function (k) { return '<option value="' + k + '"' + (pay === k ? ' selected' : '') + '>Payroll ' + e(plabel(pays[k].s, pays[k].e, true)) + ' (' + pays[k].n + ')</option>'; }).join('') + '</select>' +
+      (prog !== 'HO' ? '<select class="inp" name="grp"><option value="">All groups</option>' + GROUPS.map(function (g) { return '<option value="' + g + '"' + (grp === g ? ' selected' : '') + '>' + g + '</option>'; }).join('') + '</select>' : '') +
+      '<button class="btn">Filter</button>' + (rows.length ? '<a class="btn red" href="#/view?id=' + sortAdmin(rows.slice())[0].id + '&q=1">Start one by one →</a>' : '') + '</form>' +
       '<div class="bulkbar" id="bulkbar"><span><b id="selN">0</b> selected</span><input class="inp" id="bnote" placeholder="Note (needed to return)"><button class="btn green sm" type="button" data-b="validate">✓ Validate selected</button><button class="btn amber sm" type="button" data-b="return">↩ Return selected</button></div>' +
-      '<div class="card flush">' + concernTable(rows, { check: 1, empty: 'No concern matches the filter.' }) + '</div><p class="muted small">Tip: open a concern to correct its tagging, see the HR attendance and read the history (with every edit). Tick several to validate them at once.</p>';
+      '<div class="card flush">' + concernTable(rows, { check: 1, group: 1, empty: 'No concern matches the filter.' }) + '</div><p class="muted small">Grouped by <b>HDI code</b>, then <b>payroll cut-off</b> (the cut-off of the concern’s dates). Open a concern to correct the tagging per date, see the HR attendance and the history.</p>';
   }
-  var pg = await page('Payroll Concerns', 'To be Validated', h);
-  var vf = $('#vf', pg); if (vf) { vf.onsubmit = function (ev) { ev.preventDefault(); go('validate', { prog: prog, cut: cut, q: vf.q.value, grp: vf.grp ? vf.grp.value : '' }); }; if (vf.grp) vf.grp.onchange = function () { vf.requestSubmit(); }; }
+  var pg = await page('Payroll Concerns', 'To be Validated · by HDI code and payroll cut-off', h);
+  var vf = $('#vf', pg); if (vf) { vf.onsubmit = function (ev) { ev.preventDefault(); go('validate', Object.assign({}, cur, { q: vf.q.value, grp: vf.grp ? vf.grp.value : '', pay: vf.pay.value })); }; $$('select', vf).forEach(function (x) { x.onchange = function () { vf.requestSubmit(); }; }); }
   $$('[data-b]', pg).forEach(function (b) { b.onclick = async function () {
     var ids = $$('input[name="ids"]:checked', pg).map(function (x) { return +x.value; }), note = $('#bnote', pg).value.trim(), d = b.dataset.b;
     if (d === 'return' && note.length < 3) return toast('Write a note when returning.', true);
@@ -785,34 +960,51 @@ PAGES.validate = async function () {
   }; });
 };
 
-/* ================= HR layout + Excel ================= */
+/* ================= HR layout + Excel (HR's format: No., Company, Name, Station, Date(s), Description, Payroll Cut-Off, Notes) ================= */
 function hrRows(rows) {
-  return rows.map(function (c) { return { id: c.id, ref: ref(c.id), group: grpOf(c), company: c.company, name: c.emp_name, station: place(c), date: datesLabel(c.dates), desc: c.final_type || c.type,
-    cutoff: md(c.cutoff).replace(' ', '') + ' ' + md(c.cutoff_end).replace(' ', ''), notes: c.details, outcome: c.outcome, amount: c.amount, remarks: c.hr_remarks }; });
+  return rows.map(function (c) { var it = effItems(c), pp = payOf(c), hk = hdiOf(c);
+    return { id: c.id, ref: ref(c.id), group: grpOf(c), hdi: hk, company: c.seg === 'HO' ? 'Head Office' : (hdiName(hk) !== hk ? hdiName(hk) : c.company), name: c.emp_name, station: place(c),
+      date: it.map(function (x) { return dshort(x.d); }).join('\n'), desc: descText(c), cutoff: hrCut(pp[0], pp[1]), pay: pp[0], payEnd: pp[1], raised: c.cutoff,
+      notes: [c.admin_note || '', c.reraise_count ? 'Re-raised by the ' + (c.seg === 'HO' ? 'user' : 'station') + (c.reraise_count > 1 ? ' ×' + c.reraise_count : '') : ''].filter(Boolean).join(' · '), outcome: c.outcome, amount: c.amount, remarks: c.hr_remarks, test: isTestC(c) }; });
+}
+function sortHR(rows) {   // HDI code (Payroll's order) → this cut-off's payroll first → station → name
+  return rows.sort(function (a, b) { var ha = hdiOf(a), hb = hdiOf(b), ca = payOf(a)[0] === a.cutoff ? 0 : 1, cb = payOf(b)[0] === b.cutoff ? 0 : 1;
+    return (hdiRank(ha) - hdiRank(hb)) || ha.localeCompare(hb) || (ca - cb) || ((S.stById[a.station_id] || {}).no || 0) - ((S.stById[b.station_id] || {}).no || 0) || String(a.department).localeCompare(b.department) || a.emp_name.localeCompare(b.emp_name) || String(payOf(a)[0]).localeCompare(payOf(b)[0]); });
 }
 async function hrExcel(H) {
   await needXLSX();
-  var head = ['No.', 'Company', 'Name', H.seg === 'HO' ? 'Department' : 'Station', 'Date(s) of Concern', 'Description of Concern', 'Payroll Cut-Off', 'Notes'];
+  var head = ['No.', 'Company', 'Name', H.seg === 'HO' ? 'Department' : 'Station', 'Date(s) of Concern', 'Description of Concern', 'Payroll Cut-Off', 'Notes '];
   if (H.withResult) head = head.concat(['HR Result', 'Amount for Add-Back', 'HR Remarks']);
+  var BD = { style: 'thin', color: { rgb: '000000' } }, BOX = { top: BD, bottom: BD, left: BD, right: BD };
+  var HS = { font: { name: 'Calibri', sz: 11, color: { rgb: '000000' } }, fill: { patternType: 'solid', fgColor: { rgb: 'FFFF00' } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true }, border: BOX };
+  function body(c) { return { font: { name: 'Calibri', sz: 11 }, alignment: { horizontal: [0, 4, 6].indexOf(c) >= 0 ? 'center' : 'left', vertical: 'center', wrapText: true }, border: BOX }; }
   function sheet(rows) {
-    var aoa = [head].concat(rows.map(function (r, i) { var a = [i + 1, r.company, r.name, r.station, r.date, r.desc, r.cutoff, r.notes]; if (H.withResult) a = a.concat([r.outcome || '', r.amount !== null && r.amount !== '' ? +r.amount : '', r.remarks || '']); return a; }));
-    var ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = [{ wch: 5 }, { wch: 28 }, { wch: 32 }, { wch: 26 }, { wch: 14 }, { wch: 38 }, { wch: 14 }, { wch: 50 }, { wch: 16 }, { wch: 14 }, { wch: 30 }];
+    var aoa = [head].concat(rows.map(function (r, i) { var a = [i + 1, r.company, r.name, r.station, r.date, r.desc, r.cutoff, r.notes]; if (H.withResult) a = a.concat([r.outcome || '', r.amount !== null && r.amount !== '' && r.amount !== undefined ? +r.amount : '', r.remarks || '']); return a; }));
+    var ws = XLSX.utils.aoa_to_sheet(aoa);
+    for (var R = 0; R < aoa.length; R++) for (var C = 0; C < head.length; C++) { var ad = XLSX.utils.encode_cell({ r: R, c: C }); if (!ws[ad]) ws[ad] = { t: 's', v: '' }; ws[ad].s = R ? body(C) : HS; if (R && C === 9 && ws[ad].t === 'n') ws[ad].z = '₱#,##0.00'; }
+    ws['!cols'] = [{ wch: 13 }, { wch: 27.3 }, { wch: 38.6 }, { wch: 23.3 }, { wch: 20.2 }, { wch: 46.1 }, { wch: 13 }, { wch: 54.4 }, { wch: 18 }, { wch: 16 }, { wch: 30 }];
+    ws['!rows'] = aoa.map(function (r, i) { if (!i) return { hpt: 15 }; var n = Math.max.apply(null, r.map(function (v) { return String(v).split('\n').length; })); return { hpt: Math.max(15, 15 * n) }; });
     ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: aoa.length - 1, c: head.length - 1 } }) }; return ws;
   }
-  var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, sheet(H.rows), 'All');
-  if (H.seg === 'SC') {
-    var sum = [['Group', 'Concerns']];
-    GROUPS.forEach(function (g) { var r = H.rows.filter(function (x) { return x.group === g; }); sum.push([g, r.length]); if (r.length) XLSX.utils.book_append_sheet(wb, sheet(r), g); });
-    sum.push(['Total', H.rows.length], [], ['Group of employees', H.prog], ['Payroll concerns for', H.cutLong]);
-    var ws = XLSX.utils.aoa_to_sheet(sum); ws['!cols'] = [{ wch: 22 }, { wch: 26 }]; XLSX.utils.book_append_sheet(wb, ws, 'Summary');
-  }
-  XLSX.writeFile(wb, ('K-Pay Payroll Concerns ' + H.prog + ' ' + H.cut).replace(/[^\w .-]+/g, '-').replace(/-+/g, '-') + '.xlsx');
+  var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, sheet(H.rows), 'Sheet1');
+  // summary: HDI code × payroll cut-off
+  var pays = Array.from(new Set(H.rows.map(function (r) { return r.cutoff + '|' + r.pay; }))).sort(function (a, b) { return b.split('|')[1].localeCompare(a.split('|')[1]); }), hk = Array.from(new Set(H.rows.map(function (r) { return r.hdi; })));
+  hk.sort(function (a, b) { return hdiRank(a) - hdiRank(b) || a.localeCompare(b); });
+  var sum = [['HDI Code', 'Company'].concat(pays.map(function (p) { return p.split('|')[0]; })).concat(['Total'])];
+  hk.forEach(function (k) { var r = H.rows.filter(function (x) { return x.hdi === k; }); sum.push([k, r[0].company].concat(pays.map(function (p) { return r.filter(function (x) { return x.cutoff + '|' + x.pay === p; }).length || ''; })).concat([r.length])); });
+  sum.push(['Total', ''].concat(pays.map(function (p) { return H.rows.filter(function (x) { return x.cutoff + '|' + x.pay === p; }).length; })).concat([H.rows.length]), [], ['Group of employees', H.prog], ['Payroll concerns raised in', H.cutLong]);
+  var ws2 = XLSX.utils.aoa_to_sheet(sum); ws2['!cols'] = [{ wch: 12 }, { wch: 30 }].concat(pays.map(function () { return { wch: 14 }; })).concat([{ wch: 8 }]);
+  for (var C2 = 0; C2 < sum[0].length; C2++) { for (var R2 = 0; R2 <= hk.length + 1; R2++) { var a2 = XLSX.utils.encode_cell({ r: R2, c: C2 }); if (!ws2[a2]) ws2[a2] = { t: 's', v: '' }; ws2[a2].s = R2 === 0 || R2 === hk.length + 1 ? HS : body(C2 >= 2 ? 0 : 1); } }
+  XLSX.utils.book_append_sheet(wb, ws2, 'Summary');
+  if (H.seg === 'SC') GROUPS.forEach(function (g) { var r = H.rows.filter(function (x) { return x.group === g; }); if (r.length) XLSX.utils.book_append_sheet(wb, sheet(r), g); });
+  var a0 = D(H.s), b0 = D(H.e), nm = p2(a0.getDate()) + MON[a0.getMonth()] + '-' + p2(b0.getDate()) + MON[b0.getMonth()] + '_' + b0.getFullYear() + '_Payroll_Concerns';
+  XLSX.writeFile(wb, (H.prog === 'CAPAREL' ? '' : H.prog.replace(/\W+/g, '_') + '_') + nm + (H.withResult ? '_with_HR_results' : '') + '.xlsx');
 }
-function sortHR(rows) { var o = { NORTH: 0, SOUTH: 1, VISMIN: 2 }; return rows.sort(function (a, b) { return (o[grpOf(a)] - o[grpOf(b)]) || String(a.company).localeCompare(b.company) || a.emp_name.localeCompare(b.emp_name); }); }
 
 /* ================= Endorse to HR ================= */
 PAGES.endorse = async function () {
-  var all = await fetchAll(function () { return sb.from('concerns').select(LISTCOLS).eq('status', 'Validated'); });
+  var all0 = await fetchAll(function () { return sb.from('concerns').select(LISTCOLS).eq('status', 'Validated'); }), incT = S.q.test === '1', nTest = all0.filter(isTestC).length;
+  var all = all0.filter(function (c) { return incT || !isTestC(c); });
   var cuts = {}; all.forEach(function (c) { var k = c.prog + '|' + c.cutoff; cuts[k] = cuts[k] || { prog: c.prog, cutoff: c.cutoff, end: c.cutoff_end, n: 0 }; cuts[k].n++; });
   var keys = Object.keys(cuts).sort(function (a, b) { var o = { CAP: 0, SSCC: 1, HO: 2 }; return (o[cuts[a].prog] - o[cuts[b].prog]) || cuts[a].cutoff.localeCompare(cuts[b].cutoff); });
   var k = S.q.prog + '|' + S.q.cut; if (!cuts[k]) k = keys[0];
@@ -820,17 +1012,20 @@ PAGES.endorse = async function () {
   if (!cur) h += '<div class="done-box"><div>➜</div><h2>Nothing to endorse yet</h2><p class="muted">Validated concerns show here, by group and payroll cut-off.</p><a class="btn" href="#/validate">Go to Validate →</a></div>';
   else {
     rows = sortHR(all.filter(function (c) { return c.prog === cur.prog && c.cutoff === cur.cutoff; })); hr = hrRows(rows);
-    h += '<div class="segtabs">' + keys.map(function (x) { var c = cuts[x]; return '<a href="#/endorse' + qs({ prog: c.prog, cut: c.cutoff }) + '" class="' + (x === k ? 'on' : '') + '">' + e(PROGS[c.prog]) + ' · ' + e(plabel(c.cutoff, c.end)) + ' <small>' + c.n + '</small></a>'; }).join('') + '</div>' +
-      '<div class="hero sm"><div><div class="kick light">' + e(PROGS[cur.prog].toUpperCase()) + ' · PAYROLL CONCERNS FOR</div><h2>' + e(plabel(cur.cutoff, cur.end, true)) + '</h2><p>' + rows.length + ' validated concern(s) ready for HR' + (SG === 'SC' ? ' · ' + GROUPS.map(function (g) { return g + ' ' + hr.filter(function (r) { return r.group === g; }).length; }).join(' &nbsp; ') : '') + '</p></div></div>' +
-      '<div class="steps3"><div class="stp"><span>1</span><div><b>Download the Excel for HR</b><p class="muted small">HR’s layout: No., Company, Name, Station, Date(s), Description, Payroll Cut-Off, Notes' + (SG === 'SC' ? ' — one sheet per group' : '') + '.</p><button class="btn" type="button" id="xl">⬇ Excel for HR</button></div></div>' +
+    var pays = {}, hdis = {}; hr.forEach(function (r) { pays[r.pay] = pays[r.pay] || { s: r.pay, e: r.payEnd, n: 0 }; pays[r.pay].n++; hdis[r.hdi] = (hdis[r.hdi] || 0) + 1; });
+    h += '<div class="segtabs"><span class="st-l">Raised in</span>' + keys.map(function (x) { var c = cuts[x]; return '<a href="#/endorse' + qs({ prog: c.prog, cut: c.cutoff, test: incT ? 1 : '' }) + '" class="' + (x === k ? 'on' : '') + '">' + e(PROGS[c.prog]) + ' · ' + e(plabel(c.cutoff, c.end)) + ' <small>' + c.n + '</small></a>'; }).join('') + '</div>' +
+      (nTest ? '<div class="alert ' + (incT ? 'warn' : 'info') + ' small">' + (incT ? '<b>Test Station concerns are included.</b> <a href="#/endorse' + qs({ prog: cur.prog, cut: cur.cutoff }) + '">Leave them out</a>' : nTest + ' Test Station concern(s) are left out of HR’s Excel. <a href="#/endorse' + qs({ prog: cur.prog, cut: cur.cutoff, test: 1 }) + '">Include them (for testing)</a>') + '</div>' : '') +
+      '<div class="hero sm"><div><div class="kick light">' + e(PROGS[cur.prog].toUpperCase()) + ' · PAYROLL CONCERNS RAISED IN</div><h2>' + e(plabel(cur.cutoff, cur.end, true)) + '</h2><p>' + rows.length + ' validated concern(s) ready for HR · ' + Object.keys(hdis).length + ' HDI code(s) · ' + Object.keys(pays).length + ' payroll cut-off(s)' + (SG === 'SC' ? ' · ' + GROUPS.map(function (g) { return g + ' ' + hr.filter(function (r) { return r.group === g; }).length; }).join(' &nbsp; ') : '') + '</p>' +
+      '<div class="paychips">' + Object.keys(pays).sort().reverse().map(function (p0) { return '<span>Payroll ' + e(plabel(pays[p0].s, pays[p0].e)) + ' <b>' + pays[p0].n + '</b></span>'; }).join('') + '</div></div></div>' +
+      '<div class="steps3"><div class="stp"><span>1</span><div><b>Download the Excel for HR</b><p class="muted small">HR’s layout: No., Company, Name, Station, Date(s) of Concern, Description of Concern, Payroll Cut-Off, Notes — one row per employee per payroll cut-off, sorted by HDI code. Plus a Summary sheet' + (SG === 'SC' ? ' and one sheet per group' : '') + '.</p><button class="btn" type="button" id="xl">⬇ Excel for HR</button></div></div>' +
       '<div class="stp"><span>2</span><div><b>Send it to HR</b><p class="muted small">Email or upload it the usual way.</p></div></div>' +
       '<div class="stp"><span>3</span><div><b>Mark as endorsed</b><p class="muted small">Moves these concerns to “Endorsed to HR” so stations see it.</p><input class="inp" id="enote" placeholder="Note (optional), e.g. sent to HR ' + e(md(today())) + '"><button class="btn green" type="button" id="done">✓ Done — endorsed to HR</button></div></div></div>' +
-      '<div class="card flush"><div class="tw"><table class="t"><thead><tr><th>No.</th>' + (SG === 'SC' ? '<th>Group</th>' : '') + '<th>Company</th><th>Name</th><th>' + (SG === 'SC' ? 'Station' : 'Department') + '</th><th>Date(s)</th><th>Description of Concern</th><th>Payroll Cut-Off</th><th>Notes</th></tr></thead><tbody>' +
-      hr.map(function (r, i) { return '<tr class="rowlink" data-href="#/view?id=' + r.id + '"><td>' + (i + 1) + '</td>' + (SG === 'SC' ? '<td><span class="grp g-' + r.group.toLowerCase() + '">' + e(r.group) + '</span></td>' : '') + '<td>' + e(r.company) + '</td><td><b>' + e(r.name) + '</b></td><td>' + e(r.station) + '</td><td>' + e(r.date) + '</td><td>' + e(r.desc) + '</td><td class="nowrap">' + e(r.cutoff) + '</td><td><small class="clip">' + e(String(r.notes).slice(0, 120)) + '</small></td></tr>'; }).join('') + '</tbody></table></div></div>';
+      '<div class="card flush"><div class="tw"><table class="t hrt"><thead><tr><th>No.</th><th>Company</th><th>Name</th><th>' + (SG === 'SC' ? 'Station' : 'Department') + '</th><th>Date(s) of Concern</th><th>Description of Concern</th><th>Payroll Cut-Off</th><th>Notes</th></tr></thead><tbody>' +
+      hr.map(function (r, i) { var nh = i === 0 || hr[i - 1].hdi !== r.hdi; return (nh ? '<tr class="gh-hdi"><td colspan="8"><span class="hdi">' + e(r.hdi) + '</span><b>' + e(r.company) + '</b><em>' + hdis[r.hdi] + '</em></td></tr>' : '') + '<tr class="rowlink' + (r.test ? ' is-test' : '') + '" data-href="#/view?id=' + r.id + '"><td>' + (i + 1) + '</td><td>' + e(r.company) + '</td><td><b>' + e(r.name) + '</b>' + (SG === 'SC' ? '<small>' + e(r.group) + '</small>' : '') + '</td><td>' + e(r.station) + '</td><td class="ml">' + e(r.date) + '</td><td class="ml">' + e(r.desc) + '</td><td class="nowrap"><span class="paypill' + (r.pay === r.raised ? '' : ' old') + '">' + e(r.cutoff) + '</span></td><td><small class="clip">' + e(String(r.notes).slice(0, 120)) + '</small></td></tr>'; }).join('') + '</tbody></table></div></div>';
   }
   var pg = await page('Payroll Concerns', 'To be Endorsed to HR', h);
   if (!cur) return;
-  $('#xl', pg).onclick = function () { run('Making the Excel…', function () { return hrExcel({ rows: hr, seg: SG, prog: PROGS[cur.prog], cut: plabel(cur.cutoff, cur.end), cutLong: plabel(cur.cutoff, cur.end, true) }); }); };
+  $('#xl', pg).onclick = function () { run('Making the Excel…', function () { return hrExcel({ rows: hr, seg: SG, prog: PROGS[cur.prog], s: cur.cutoff, e: cur.end, cutLong: plabel(cur.cutoff, cur.end, true) }); }); };
   $('#done', pg).onclick = async function () {
     if (!confirm('Mark these ' + rows.length + ' concern(s) as endorsed to HR?')) return;
     var bid;
@@ -864,13 +1059,13 @@ PAGES.batch = async function () {
   var h = concernsTabs('batches') + '<div class="vtop"><p class="muted">Endorsed ' + e(dtime(b.created_at)) + ' · ' + rows.length + ' concern(s)' + (b.note ? ' · ' + e(b.note) : '') + '</p><div class="row"><button class="btn" type="button" id="xl">⬇ Excel for HR</button><a class="btn ghost" href="#/batches">← All batches</a></div></div>' +
     '<div class="alert info">When HR replies, set each concern’s result — <b>With Add-back</b> (with amount), <b>No Add-back</b> (with HR’s remarks) or <b>Complete Payment</b> — then <b>Save results</b>. Stations see the result right away.</div>' +
     '<div class="card flush"><div class="tw"><table class="t otab"><thead><tr><th>No.</th><th>Name</th><th>' + (b.seg === 'SC' ? 'Station' : 'Department') + '</th><th>Date(s)</th><th>Description of Concern</th><th style="min-width:170px">HR result</th><th style="min-width:110px">Amount</th><th style="min-width:180px">HR remarks</th></tr></thead><tbody>' +
-    hr.map(function (r, i) { return '<tr data-id="' + r.id + '"><td><a href="#/view?id=' + r.id + '">' + (i + 1) + '</a></td><td><b>' + e(r.name) + '</b><small>' + e(r.ref) + '</small></td><td>' + e(r.station) + (b.seg === 'SC' ? '<small>' + e(r.group) + '</small>' : '') + '</td><td>' + e(r.date) + '</td><td>' + e(r.desc) + '</td>' +
+    hr.map(function (r, i) { return '<tr data-id="' + r.id + '"><td><a href="#/view?id=' + r.id + '">' + (i + 1) + '</a></td><td><b>' + e(r.name) + '</b><small>' + e(r.ref) + '</small></td><td>' + e(r.station) + (b.seg === 'SC' ? '<small>' + e(r.group) + '</small>' : '') + '</td><td class="ml">' + e(r.date) + '</td><td class="ml">' + e(r.desc) + '<small>Payroll ' + e(r.cutoff) + '</small></td>' +
       '<td><select class="inp sm osel"><option value="">— waiting —</option>' + OUTCOMES.map(function (o) { return '<option' + (r.outcome === o ? ' selected' : '') + '>' + o + '</option>'; }).join('') + '</select></td>' +
       '<td><input class="inp sm oamt" inputmode="decimal" value="' + (r.amount !== null && r.amount !== undefined ? (+r.amount).toFixed(2) : '') + '" placeholder="0.00"></td><td><input class="inp sm orem" value="' + e(r.remarks || '') + '" placeholder="HR remarks"></td></tr>'; }).join('') + '</tbody></table></div></div>' +
     '<div class="actbar"><button class="btn ghost danger" type="button" id="undo">Undo endorsement</button><button class="btn red big" type="button" id="save">Save results</button></div>';
   var pg = await page('Batch #' + id + ' · ' + plabelOf(b.prog, b.cutoff, true), 'Endorsed to HR · ' + PROGS[b.prog], h);
   $$('.otab tbody tr', pg).forEach(function (tr) { var s = $('.osel', tr), a = $('.oamt', tr); function f() { a.disabled = s.value !== 'With Add-back'; tr.className = 'o-' + (s.value || 'none').replace(/\s/g, '').toLowerCase(); } s.onchange = f; f(); });
-  $('#xl', pg).onclick = function () { run('Making the Excel…', function () { return hrExcel({ rows: hr, seg: b.seg, prog: PROGS[b.prog], cut: plabelOf(b.prog, b.cutoff), cutLong: plabelOf(b.prog, b.cutoff, true), withResult: true }); }); };
+  $('#xl', pg).onclick = function () { run('Making the Excel…', function () { var ce = rows.length ? rows[0].cutoff_end : period(b.prog, b.cutoff)[1]; return hrExcel({ rows: hr, seg: b.seg, prog: PROGS[b.prog], s: b.cutoff, e: ce, cutLong: plabel(b.cutoff, ce, true), withResult: true }); }); };
   $('#save', pg).onclick = async function () {
     var n = 0;
     await run('Saving results…', async function () {
@@ -939,12 +1134,13 @@ PAGES.attupload = async function () {
   var h = srch + '<div class="card upl"><h3>Import this week’s HR Attendance Summary Processed</h3><p class="muted">Upload HR’s file (for example <i>Attendance for October 18 – 24, 2026.xlsx</i>). The sheet with <b>Employee, Employee Name, Location, Target Date, Card In, Card Out</b> is read, with all its columns. When a CAPAREL station raises a concern and picks an employee, it sees that employee’s full attendance summary from this file, with the concern dates highlighted. Uploading the same week again replaces it.</p>' +
     '<label class="drop" id="attdrop"><input type="file" id="attfile" accept=".xlsx,.xls,.csv"><span class="di">⬆</span><b>Choose the Excel file</b><small>or drop it here</small></label><div id="attinfo" class="muted small"></div><div class="row"><button class="btn red" id="attgo" type="button" disabled>Upload &amp; publish</button><div class="progress hidden" id="attprog"><i></i></div></div></div>' +
     '<div class="card flush"><div class="tw"><table class="t"><thead><tr><th>Week</th><th class="c">Rows</th><th>Uploaded</th><th>Status</th><th></th></tr></thead><tbody>' +
-    (weeks.length ? weeks.map(function (w) { return '<tr><td><b>' + e(plabel(w.week, w.week_end, true)) + '</b><small>' + e(w.file_name) + '</small></td><td class="c">' + (w.rows_count || 0).toLocaleString() + '</td><td>' + e(dtime(w.uploaded_at)) + '</td><td>' + (w.published ? '<span class="badge b-validated">Shown to stations</span>' : '<span class="badge b-draft">Hidden</span>') + '</td><td class="nowrap"><button class="btn sm ghost" data-tg="' + w.week + '" data-p="' + (w.published ? 1 : 0) + '">' + (w.published ? 'Hide' : 'Show') + '</button> <button class="btn sm ghost danger" data-rm="' + w.week + '">Remove</button></td></tr>'; }).join('') : '<tr><td colspan="5" class="empty">No week uploaded yet.</td></tr>') +
-    '</tbody></table></div></div><form class="row muted small" id="keepf">Keep the latest <input class="inp sm" style="width:70px" type="number" name="keep" min="4" max="52" value="' + e(S.set.att_keep || 10) + '"> weeks (older weeks are removed to save space). <button class="btn sm ghost">Save</button></form>';
+    (weeks.length ? weeks.map(function (w) { return '<tr><td><b>' + e(plabel(w.week, w.week_end, true)) + '</b>' + (w.sample ? ' <span class="badge tst">Sample · Test Station only</span>' : '') + '<small>' + e(w.file_name) + '</small></td><td class="c">' + (w.rows_count || 0).toLocaleString() + '</td><td>' + e(dtime(w.uploaded_at)) + '</td><td>' + (w.published ? '<span class="badge b-validated">Shown to stations</span>' : '<span class="badge b-draft">Hidden</span>') + '</td><td class="nowrap"><button class="btn sm ghost" data-tg="' + w.week + '" data-p="' + (w.published ? 1 : 0) + '">' + (w.published ? 'Hide' : 'Show') + '</button> <button class="btn sm ghost danger" data-rm="' + w.week + '">Remove</button></td></tr>'; }).join('') : '<tr><td colspan="5" class="empty">No week uploaded yet.</td></tr>') +
+    '</tbody></table></div></div><div class="card row spread"><div><b>Test Station sample</b><p class="muted small" style="margin:2px 0 0">Puts example HR Attendance Processed (last 2 weeks and the weeks of its concerns) on the Test Station’s 3 CAPAREL employees, so you can see how it looks in a concern. Only the Test Station sees the sample weeks.</p></div><button class="btn" type="button" id="tsamp">↻ Reload Test Station sample</button></div><form class="row muted small" id="keepf">Keep the latest <input class="inp sm" style="width:70px" type="number" name="keep" min="4" max="52" value="' + e(S.set.att_keep || 10) + '"> weeks (older weeks are removed to save space). <button class="btn sm ghost">Save</button></form>';
   var pg = await page('HR Attendance Summary Processed', 'CAPAREL · weekly from HR (HDI)', h);
   $('#asf', pg).onsubmit = function (ev) { ev.preventDefault(); go('attupload', { q: ev.target.q.value }); };
   $$('[data-tg]', pg).forEach(function (b) { b.onclick = async function () { await run('Saving…', async function () { must(await sb.from('att_weeks').update({ published: b.dataset.p !== '1' }).eq('week', b.dataset.tg)); }); route(); }; });
   $$('[data-rm]', pg).forEach(function (b) { b.onclick = async function () { if (!confirm('Remove this week’s attendance?')) return; await run('Removing…', async function () { must(await sb.from('att_weeks').delete().eq('week', b.dataset.rm)); }); route(); }; });
+  $('#tsamp', pg).onclick = async function () { var n = 0; await run('Making the sample…', async function () { n = must(await sb.rpc('seed_test_samples')); }); flash('✓ Test Station sample ready: ' + n + ' attendance rows (last 2 weeks).'); route(); };
   $('#keepf', pg).onsubmit = async function (ev) { ev.preventDefault(); await run('Saving…', async function () { must(await sb.from('settings').upsert({ k: 'att_keep', v: String(Math.max(4, Math.min(52, +ev.target.keep.value || 10))) })); }); await loadBasics(); flash('Saved.'); route(); };
   var f = $('#attfile', pg), gob = $('#attgo', pg), info = $('#attinfo', pg), bar = $('#attprog', pg), weeksData = null, fname = '', head = null;
   function dt(v, withTime) {
@@ -1009,9 +1205,11 @@ PAGES.attupload = async function () {
           done += Math.min(500, R.length - i); $('i', bar).style.width = Math.round(done / total * 100) + '%'; info.textContent = 'Saving ' + done.toLocaleString() + ' of ' + total.toLocaleString() + '…';
         }
       }
-      var keep = Math.max(4, +S.set.att_keep || 10), all = must(await sb.from('att_weeks').select('week').order('week', { ascending: false })) || [];
+      var keep = Math.max(4, +S.set.att_keep || 10), all = must(await sb.from('att_weeks').select('week').eq('sample', false).order('week', { ascending: false })) || [];
       for (var j = keep; j < all.length; j++) must(await sb.from('att_weeks').delete().eq('week', all[j].week));
-      flash('✓ ' + total.toLocaleString() + ' attendance rows uploaded and shown to the stations.'); route();
+      var nh = 0; try { nh = (await sb.rpc('sync_date_hired')).data || 0; } catch (x) {}
+      try { await sb.rpc('seed_test_samples'); } catch (x) {}   // keeps the Test Station's sample rows in the replaced weeks
+      flash('✓ ' + total.toLocaleString() + ' attendance rows uploaded and shown to the stations.' + (nh ? ' Tenure filled for ' + nh + ' employee(s) from “Date Hired”.' : '')); route();
     } catch (er) { info.textContent = 'Upload stopped: ' + errText(er) + '. Upload again (the week is replaced, nothing is doubled).'; gob.disabled = false; }
   };
 };
@@ -1173,19 +1371,27 @@ PAGES.stations = async function () {
 
 /* ================= Employees (active list) ================= */
 PAGES.employees = async function () {
-  var all = await fetchAll(function () { return sb.from('employees').select('emp_id,name,position,company,station_id,seg').order('name'); }), q = (S.q.q || '').toLowerCase(), fs = S.q.seg || '', fst = S.q.st || '';
+  var all = await fetchAll(function () { return sb.from('employees').select('emp_id,name,position,company,station_id,seg,date_hired').order('name'); }), q = (S.q.q || '').toLowerCase(), fs = S.q.seg || '', fst = S.q.st || '';
+  var withDH = all.filter(function (x) { return x.date_hired; }).length;
   var by = { CAPAREL: 0, SSCC: 0 }, nost = 0; all.forEach(function (x) { by[x.seg] = (by[x.seg] || 0) + 1; if (!x.station_id) nost++; });
   var list = all.filter(function (x) { return (!fs || x.seg === fs) && (!fst || String(x.station_id) === fst) && (!q || (x.name + ' ' + x.emp_id + ' ' + x.position + ' ' + ((S.stById[x.station_id] || {}).name || '')).toLowerCase().indexOf(q) >= 0); });
-  var h = '<div class="kpis k3">' + kpi('Employees in the list', all.length.toLocaleString(), '', '', nost ? nost + ' without a matching station' : '') + kpi('CAPAREL', by.CAPAREL.toLocaleString()) + kpi('SSCC', (by.SSCC || 0).toLocaleString()) + '</div>' +
-    '<div class="card"><h3>Update the active list</h3><p class="muted">Upload HR’s “Active as of …” Excel. The sheet with <b>Name, Company, Location, Full Name, Position Title</b> is read; employees in a sheet named <b>SSCC</b> are marked SSCC. This replaces the current list. Concerns already raised are not changed.</p>' +
-    '<div class="row"><input class="inp" type="file" id="empfile" accept=".xlsx,.xls,.csv"><button class="btn red" id="empgo" type="button" disabled>Upload &amp; replace</button></div><p class="muted small" id="empmsg"></p></div>' +
+  var h = '<div class="kpis k4">' + kpi('Employees in the list', all.length.toLocaleString(), '', '', nost ? nost + ' without a matching station' : '') + kpi('CAPAREL', by.CAPAREL.toLocaleString()) + kpi('SSCC', (by.SSCC || 0).toLocaleString()) + kpi('With date hired', withDH.toLocaleString(), '', '', withDH < all.length ? 'others: tenure estimated from the ID' : 'tenure exact for all') + '</div>' +
+    '<div class="card"><h3>Update the active list</h3><p class="muted">Upload HR’s “Active as of …” Excel. The sheet with <b>Name, Company, Location, Full Name, Position Title</b> (and <b>Date Hired</b>, for tenure) is read; employees in a sheet named <b>SSCC</b> are marked SSCC. This replaces the current list. Concerns already raised are not changed.</p>' +
+    '<div class="row"><input class="inp" type="file" id="empfile" accept=".xlsx,.xls,.csv"><button class="btn red" id="empgo" type="button" disabled>Upload &amp; replace</button><button class="btn ghost" id="dhsync" type="button" title="Reads the Date Hired column of the uploaded HR attendance">↻ Fill tenure from HR attendance</button></div><p class="muted small" id="empmsg"></p></div>' +
     '<form class="filters" id="ef"><input class="inp" type="search" name="q" value="' + e(S.q.q || '') + '" placeholder="Find an employee by name, ID, position or station…"><select class="inp" name="seg"><option value="">CAPAREL &amp; SSCC</option><option' + (fs === 'CAPAREL' ? ' selected' : '') + '>CAPAREL</option><option' + (fs === 'SSCC' ? ' selected' : '') + '>SSCC</option></select>' +
     '<select class="inp" name="st"><option value="">All stations</option>' + S.stations.map(function (x) { return '<option value="' + x.id + '"' + (fst === String(x.id) ? ' selected' : '') + '>' + e(x.name) + '</option>'; }).join('') + '</select><button class="btn">Search</button></form>' +
-    '<div class="card flush"><div class="tw"><table class="t"><thead><tr><th>#</th><th>Employee ID</th><th>Name</th><th>Position</th><th>Company</th><th>Station</th><th>Group</th></tr></thead><tbody>' + (list.length ? list.slice(0, 500).map(function (x, i) { return '<tr><td>' + (i + 1) + '</td><td class="mono">' + e(x.emp_id) + '</td><td><b>' + e(x.name) + '</b></td><td>' + e(x.position) + '</td><td>' + e(x.company) + '</td><td>' + e((S.stById[x.station_id] || {}).name || '') + '</td><td>' + pbadge(x.seg === 'SSCC' ? 'SSCC' : 'CAP') + '</td></tr>'; }).join('') : '<tr><td colspan="7" class="empty">No match.</td></tr>') + '</tbody></table></div></div><p class="muted small">' + list.length.toLocaleString() + ' employee(s)' + (list.length > 500 ? ' · first 500 shown, search to narrow' : '') + '.</p>';
+    '<div class="card flush"><div class="tw"><table class="t"><thead><tr><th>#</th><th>Employee ID</th><th>Name</th><th>Position</th><th>Company</th><th>Station</th><th>Group</th><th>Tenure</th></tr></thead><tbody>' + (list.length ? list.slice(0, 500).map(function (x, i) { return '<tr><td>' + (i + 1) + '</td><td class="mono">' + e(x.emp_id) + '</td><td><b>' + e(x.name) + '</b></td><td>' + e(x.position) + '</td><td>' + e(x.company) + '</td><td>' + e((S.stById[x.station_id] || {}).name || '') + '</td><td>' + pbadge(x.seg === 'SSCC' ? 'SSCC' : 'CAP') + '</td><td class="nowrap">' + tenureCell(x) + '</td></tr>'; }).join('') : '<tr><td colspan="8" class="empty">No match.</td></tr>') + '</tbody></table></div></div><p class="muted small">' + list.length.toLocaleString() + ' employee(s)' + (list.length > 500 ? ' · first 500 shown, search to narrow' : '') + '.</p>';
   var pg = await page('Active List of Employees', 'Records of employees · used for the stations’ employee dropdown', h);
   $('#ef', pg).onsubmit = function (ev) { ev.preventDefault(); var f = ev.target; go('employees', { q: f.q.value, seg: f.seg.value, st: f.st.value }); };
   $$('#ef select', pg).forEach(function (x) { x.onchange = function () { $('#ef', pg).requestSubmit(); }; });
   var rows = null, msg = $('#empmsg', pg), gob = $('#empgo', pg);
+  function hired(r) {
+    var k = Object.keys(r).filter(function (x) { return /date\s*hired|hire\s*date|date\s*of\s*hire|hired/i.test(x); })[0], v = k ? r[k] : '';
+    if (v === '' || v === null || v === undefined) return null;
+    if (typeof v === 'number') { var c = XLSX.SSF.parse_date_code(v); return c ? c.y + '-' + p2(c.m) + '-' + p2(c.d) : null; }
+    var d = new Date(String(v)); return isNaN(d) || d.getFullYear() < 1950 ? null : iso(d);
+  }
+  $('#dhsync', pg).onclick = async function () { var n = 0; await run('Reading Date Hired…', async function () { n = must(await sb.rpc('sync_date_hired')) || 0; }); flash(n ? '✓ Tenure filled for ' + n + ' employee(s).' : 'No new Date Hired found in the uploaded HR attendance.'); route(); };
   $('#empfile', pg).onchange = async function () {
     var file = this.files[0]; if (!file) return; msg.textContent = 'Reading ' + file.name + '…'; await needXLSX();
     var wb = XLSX.read(await file.arrayBuffer(), { type: 'array' }), byId = {}, sscc = {};
@@ -1193,16 +1399,17 @@ PAGES.employees = async function () {
       var a = XLSX.utils.sheet_to_json(wb.Sheets[sn], { defval: '' }); if (!a.length) return; var k = Object.keys(a[0]); if (k.indexOf('Full Name') < 0 || k.indexOf('Location') < 0) return;
       a.forEach(function (r) { var id = String(r['Name'] || r['Employee'] || '').trim(); if (!id || !r['Full Name']) return; if (/sscc/i.test(sn)) sscc[id] = 1;
         var loc = String(r['Location'] || '').trim(), m = loc.match(/^\s*(\d+)/), st = m ? S.stations.filter(function (s) { return s.no === +m[1]; })[0] : null;
-        byId[id] = { emp_id: id, name: String(r['Full Name']).trim(), position: String(r['Position Title'] || '').trim(), company: String(r['Company'] || '').trim(), location: loc, station_id: st ? st.id : null }; });
+        byId[id] = { emp_id: id, name: String(r['Full Name']).trim(), position: String(r['Position Title'] || '').trim(), company: String(r['Company'] || '').trim(), location: loc, station_id: st ? st.id : null, date_hired: hired(r) }; });
     });
     rows = Object.keys(byId).map(function (id) { var r = byId[id]; r.seg = sscc[id] ? 'SSCC' : 'CAPAREL'; return r; });
-    msg.textContent = rows.length ? rows.length + ' employees found (' + Object.keys(sscc).length + ' SSCC). Click Upload & replace.' : 'No sheet with the columns Name, Full Name and Location was found.'; gob.disabled = !rows.length;
+    msg.textContent = rows.length ? rows.length + ' employees found (' + Object.keys(sscc).length + ' SSCC, ' + rows.filter(function (r) { return r.date_hired; }).length + ' with date hired). Click Upload & replace.' : 'No sheet with the columns Name, Full Name and Location was found.'; gob.disabled = !rows.length;
   };
   gob.onclick = async function () {
     if (!confirm('Replace the employee list with ' + rows.length + ' employees?')) return;
     try {
-      busy(true, 'Replacing the list…', 0); must(await sb.from('employees').delete().neq('emp_id', ''));
+      busy(true, 'Replacing the list…', 0); must(await sb.from('employees').delete().neq('emp_id', '').not('emp_id', 'like', 'TEST-%'));   // the Test Station keeps its sample employees
       for (var i = 0; i < rows.length; i += 500) { busy(true, 'Saving ' + Math.min(i + 500, rows.length) + ' of ' + rows.length + '…', i / rows.length); must(await sb.from('employees').upsert(rows.slice(i, i + 500), { onConflict: 'emp_id', defaultToNull: false })); }
+      try { await sb.rpc('sync_date_hired'); } catch (x) {}
       busy(false); flash('✓ ' + rows.length + ' employees saved.'); route();
     } catch (er) { busy(false); toast(e(errText(er)), true); }
   };
