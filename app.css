@@ -1052,3 +1052,37 @@ body.maint{margin:0;min-height:100vh;background:linear-gradient(150deg,#0B1748,#
 @media(max-width:900px){.l2-hi h2{font-size:21px}.l2-hi img{width:46px;height:46px}}
 .man-steps{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
 :root{--kp-css-v:"90"}
+/* ===== v9.2 · Sign in "A4 · Sun on the horizon" ===== */
+body.login4{margin:0;min-height:100vh;background:#fff;font-family:'Plus Jakarta Sans',system-ui,sans-serif}
+body.login4 #root{display:grid;grid-template-columns:47fr 53fr;min-height:100vh}
+.l4-art{position:relative;overflow:hidden;background:#1B2F7E;color:#fff;display:flex;flex-direction:column;align-items:center;padding:44px 32px 0;min-height:100vh;box-sizing:border-box}
+.l4-logos{position:relative;z-index:2;display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+.l4-pill{background:#fff;border-radius:16px;padding:8px 14px;display:flex;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.l4-pill img{height:40px;display:block}
+.l4-copy{position:relative;z-index:2;text-align:center;margin-top:min(9vh,90px)}
+.l4-copy h1{margin:0;font-size:clamp(64px,9vw,128px);line-height:1;font-weight:800;letter-spacing:-.03em;color:#fff;text-shadow:0 4px 18px rgba(15,31,91,.55)}
+.l4-copy p{margin:14px 0 0;font-size:clamp(17px,1.8vw,24px);font-weight:700;color:#FFD200;text-shadow:0 4px 18px rgba(15,31,91,.55)}
+.l4-sun{position:absolute;left:50%;bottom:calc(110px - 300px);width:600px;height:600px;margin-left:-300px;animation:l4spin 70s linear infinite;z-index:1}
+.l4-ground{position:absolute;left:0;right:0;bottom:0;height:110px;background:#E8112D;z-index:1}
+@keyframes l4spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.l4-sun{animation:none}}
+.l4-form{display:flex;align-items:center;justify-content:center;padding:40px 24px;background:#fff}
+.l4-card{width:100%;max-width:420px}
+.l4-card .lg-box{max-width:none;gap:18px}.l4-card .lg-box>div:empty{display:none}
+.l4-h{margin:0 0 4px;font-size:36px;font-weight:800;color:#1B2F7E}
+.l4-f{display:flex;flex-direction:column;gap:8px;font-weight:600;font-size:14px;color:#1D2133}
+.l4-f .inp{height:52px;border-radius:12px;font-size:16px;border:1.5px solid #D5D9E6;background:#fff}
+.l4-f .inp:focus{border-color:#1B2F7E}
+.l4-f .pw{position:relative;display:block}.l4-f .pw-eye{top:50%;transform:translateY(-50%)}
+.l4-help{margin:0;font-size:13.5px;color:#5F6680;text-align:center}.l4-help b{color:#1B2F7E}
+.l4-maint{background:#FEF3DC;border:1px solid #F2D58F;color:#7A4E00;border-radius:12px;padding:10px 14px;font-size:14px}
+@media(max-width:900px){
+  body.login4 #root{display:block}
+  .l4-art{min-height:0;height:380px;padding:22px 16px 0}
+  .l4-pill{padding:6px 10px;border-radius:12px}.l4-pill img{height:30px}
+  .l4-copy{margin-top:22px}.l4-copy h1{font-size:68px}.l4-copy p{font-size:17px;margin-top:8px}
+  .l4-sun{width:260px;height:260px;margin-left:-130px;bottom:calc(56px - 130px)}
+  .l4-ground{height:56px}
+  .l4-form{padding:26px 18px 40px}.l4-h{font-size:30px}
+}
+:root{--kp-css-v:"92"}
