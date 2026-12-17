@@ -19,7 +19,7 @@ var ERR = {
   DEADLINE_PASSED: 'The deadline for this cut-off has passed. Ask the Payroll team if it can be extended.',
   EMPLOYEE_NOT_IN_STATION: 'Pick the employee from your station’s list.', NO_NAME: 'Type the employee’s full name.', NOT_IN_ACTIVE_LIST: 'This name is not on your station’s SSCC Active List. Check the spelling or type the Employee No. If the person is really missing, message Payroll Support.', NAME_NOT_UNIQUE: 'More than one person has this name. Type the Employee No. too.', MAINTENANCE: 'K-Pay is under maintenance right now. Please try again later.', LOCKED: 'This concern can no longer be changed.',
   FUTURE_DATE: 'One of the dates has not happened yet.', DATES_IN_TWO_CUTOFFS: 'The dates are in two different payroll cut-offs. Raise them separately.',
-  NO_STATION: 'Pick the station.', NO_DATES: 'Add at least one date.', BAD_STATUS: 'That change is not allowed.', NOT_ALLOWED: 'You are not allowed to do that.',
+  NO_STATION: 'Pick the station.', NO_DATES: 'Add at least one date.', BAD_DATE: 'Check the year of the date — type the full year (e.g. 2026).', BAD_STATUS: 'That change is not allowed.', NOT_ALLOWED: 'You are not allowed to do that.',
   INVITE_INVALID: 'The email or invite code is not right, or the code was already used.', 'Database error saving new user': 'The email or invite code is not right, or the code was already used.',
   'Invalid login credentials': 'Wrong email/username or password.', SHORT_PASSWORD: 'The password needs at least 8 characters.',
   NO_OPEN_CUTOFF: 'No cut-off is open for raising concerns right now. The Payroll team opens it.',
@@ -36,6 +36,12 @@ function iso(d) { return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2
 function D(s) { return new Date(s + 'T00:00:00'); }
 function addDays(s, n) { var d = D(s); d.setDate(d.getDate() + n); return iso(d); }
 function today() { return iso(new Date()); }
+/* v9.1: a date typed with a 2-digit year (12/12/26) becomes year 0026 in the date box: read it as 2026 */
+function fixYear(d) { d = String(d || ''); return /^00\d\d-\d\d-\d\d$/.test(d) ? '20' + d.slice(2) : d; }
+document.addEventListener('focusout', function (ev) {
+  var t = ev.target; if (!t || t.type !== 'date' || !t.value) return;
+  var f = fixYear(t.value); if (f !== t.value) { t.value = f; setTimeout(function () { if (!t.isConnected) return; t.dispatchEvent(new Event('input', { bubbles: true })); t.dispatchEvent(new Event('change', { bubbles: true })); }, 0); }
+}, true);
 function md(s) { var d = D(s); return MON[d.getMonth()] + ' ' + p2(d.getDate()); }
 function mdy(s) { var d = D(s); return MON[d.getMonth()] + ' ' + p2(d.getDate()) + ', ' + d.getFullYear(); }
 function dtime(t) { if (!t) return ''; var d = new Date(t), h = d.getHours(); return MON[d.getMonth()] + ' ' + p2(d.getDate()) + ', ' + d.getFullYear() + ' ' + (h % 12 || 12) + ':' + p2(d.getMinutes()) + ' ' + (h < 12 ? 'AM' : 'PM'); }
@@ -252,7 +258,7 @@ async function page(title, kicker, html) {
     '<div class="row"><a class="btn sm ghost" href="#/password">Password</a><button class="btn sm ghost" id="logout" type="button">Log out</button></div></div></aside>' +
     '<div class="backdrop" id="backdrop"></div><div class="main"><header class="mtop"><button class="ib" id="menu" type="button" aria-label="Menu">☰</button><img src="psMark.png" alt=""><div class="mt-t"><b>' + e(title) + '</b><span>' + e(S.prog ? (S.me.role === 'station' ? PROGS[S.prog] + ' · ' + ((S.stById[S.me.station_id] || {}).name || '') : 'Head-Office Employees') : 'K-Pay') + '</span></div></header>' +
     '<header class="phead"><div>' + (kicker ? '<div class="kick">' + e(kicker) + '</div>' : '') + '<h1>' + e(title) + '</h1></div></header>' +
-    '<div class="page" id="pg">' + (S.me.role === 'admin' && S.maint && S.maint.maintenance ? '<div class="maint-on"><b>🛠 Maintenance mode is ON.</b> Stations and Head-Office users can’t use K-Pay right now. <a href="#/settings">Turn it off in Settings</a></div>' : '') + fl + html + '</div><footer class="foot">K-Pay · Kaagapay sa Payroll · Payroll Concerns and Resolution Portal · <b>v9.0</b></footer></div></div>' +
+    '<div class="page" id="pg">' + (S.me.role === 'admin' && S.maint && S.maint.maintenance ? '<div class="maint-on"><b>🛠 Maintenance mode is ON.</b> Stations and Head-Office users can’t use K-Pay right now. <a href="#/settings">Turn it off in Settings</a></div>' : '') + fl + html + '</div><footer class="foot">K-Pay · Kaagapay sa Payroll · Payroll Concerns and Resolution Portal · <b>v9.1</b></footer></div></div>' +
     (S.me.role !== 'admin' ? '<button type="button" class="vfab" id="vfab" aria-label="Message Payroll Support on Viber"><span class="vf-i">' + VIBER_SVG + '</span><span class="vf-t">Message Payroll Support</span></button>' : '') +
     '<nav class="tabs">' + tabsFor().map(function (t) { return t[0] === 'menu' ? '<button type="button" class="tab" id="tabmenu"><i>' + t[1] + '</i><span>' + t[2] + '</span></button>' : '<a class="tab ' + (navOn(t[0]) ? 'on' : '') + '" href="#/' + t[0] + '"><i>' + t[1] + '</i><span>' + e(t[2]) + '</span>' + (counts[t[0]] ? '<em>' + counts[t[0]] + '</em>' : '') + '</a>'; }).join('') + '</nav>';
   function drawer(o) { document.body.classList.toggle('drawer', o); }
@@ -921,7 +927,7 @@ PAGES.raise = async function () {
   function drawRows(focus) {
     box.innerHTML = ITEMS.map(function (x, i) {
       var dd = x.d ? D(x.d) : null, oth = OTHERS.test(x.t) && !/delivery/i.test(x.t), is = issue(x, i), pp = x.d ? payPeriod(prog, x.d) : null;
-      return '<div class="drow v3' + (is ? ' has-' + is[0] : '') + '"><div class="dr-n">' + (i + 1) + '</div><label class="dr-d">Date<input class="inp" type="date" max="' + today() + '" value="' + e(x.d) + '" required><small>' + (dd ? DAYL[dd.getDay()] + (pp ? ' · <span class="paychip">Payroll ' + e(plabel(pp[0], pp[1])) + '</span>' : '') : '&nbsp;') + '</small></label>' +
+      return '<div class="drow v3' + (is ? ' has-' + is[0] : '') + '"><div class="dr-n">' + (i + 1) + '</div><label class="dr-d">Date<input class="inp" type="date" min="2020-01-01" max="' + today() + '" value="' + e(x.d) + '" required><small>' + (dd ? DAYL[dd.getDay()] + (pp ? ' · <span class="paychip">Payroll ' + e(plabel(pp[0], pp[1])) + '</span>' : '') : '&nbsp;') + '</small></label>' +
         '<label class="dr-t">Description of Concern<select class="inp" required><option value="">Pick the description…</option>' + types.map(function (t, k) { return '<option value="' + e(t) + '"' + (x.t === t ? ' selected' : '') + '>' + (k + 1) + '. ' + e(t) + '</option>'; }).join('') + '</select>' +
         (oth ? '<span class="dr-sp"><input class="inp" value="' + e(x.sp) + '" placeholder="Specify the concern" maxlength="200"></span>' : '') + '</label>' +
         '<button type="button" class="dr-x" data-rm="' + i + '" title="Remove this date" aria-label="Remove this date"' + (ITEMS.length < 2 ? ' disabled' : '') + '>×</button>' +
@@ -940,9 +946,15 @@ PAGES.raise = async function () {
       ks.map(function (k, n) { var G = g[k]; return '<div class="sp-c"><i>' + (n + 1) + '</i><div><b>Payroll cut-off ' + e(plabel(G.s, G.e, true)) + '</b><span>' + G.it.map(function (x) { return e(dshort(x.d)) + (x.t ? ' – ' + e(x.t) : ''); }).join(' · ') + '</span></div></div>'; }).join('') + '</div>';
   }
   box.addEventListener('input', function () { sync(); info(); });
+  var yrPend = false;   // v9.1: while the year is still being typed (0002 → 0020 → 0202 → 2026) the row is not redrawn, so typing is not cut off
   box.addEventListener('change', function (ev) {
+    if (ev.target.type === 'date' && /^0/.test(ev.target.value)) { yrPend = true; sync(); info(); return; }
     sync(); if (ev.target.type === 'date' || ev.target.tagName === 'SELECT') drawRows();
-    if (ev.target.type === 'date') { var d = ev.target.value; warnDate(d); }
+    if (ev.target.type === 'date') { yrPend = false; var d = ev.target.value; warnDate(d); }
+  });
+  box.addEventListener('focusout', function (ev) {
+    var t = ev.target; if (t.type !== 'date' || !yrPend) return; yrPend = false;
+    t.value = fixYear(t.value); sync(); setTimeout(function () { drawRows(); if (!/^0/.test(t.value) && t.value) warnDate(t.value); }, 0);
   });
   async function warnDate(d) {   // tell the station right away; an add-back gets a choice
     var hv = HAVE[d]; if (!hv || warned[d]) return; warned[d] = 1;
@@ -1013,6 +1025,7 @@ PAGES.raise = async function () {
   // ----- save: one concern per payroll cut-off (each date keeps its own description)
   form.onsubmit = async function (ev) {
     ev.preventDefault(); sync();
+    ITEMS.forEach(function (x) { x.d = fixYear(x.d); });   // v9.1: year typed as 26 → 2026
     var f = form, errs = [], items = ITEMS.filter(function (x) { return x.d || x.t; });
     if (!isSC) { if (!f.department.value.trim()) errs.push('Type the department.'); }
     if (!isSC || TYPED) { if (f.emp_name.value.trim().length < 3) errs.push('Type the employee’s full name.'); else if (TYPED && f.emp_name.value.trim().split(/\s+/).length < 2 && !f.emp_id.value.trim()) errs.push('Type the complete name (first and last name).'); }
@@ -1183,9 +1196,9 @@ function editDates(c) {
       '<div class="row"><button type="button" class="btn sm" id="edadd">+ Add date</button></div><label class="edn">Reason <span class="hint muted">· optional</span><input class="inp" id="ednote" placeholder="e.g. Station raised Dec 4 instead of Dec 5"></label><div class="btnrow"><button type="button" class="btn red" id="edsave">Save dates</button><button type="button" class="btn ghost" id="edx">Cancel</button></div>');
     m.classList.add('wide');
     var box = $('#edrows', m);
-    function draw() { box.innerHTML = rows.map(function (x, i) { return '<div class="edrow"><span class="dr-n">' + (i + 1) + '</span><input class="inp" type="date" max="' + today() + '" value="' + e(x.d) + '" data-i="' + i + '" data-k="d"><input class="inp" list="edtypes" value="' + e(x.desc) + '" data-i="' + i + '" data-k="desc" placeholder="Description of concern"><button type="button" class="dr-x" data-rm="' + i + '"' + (rows.length < 2 ? ' disabled' : '') + ' aria-label="Remove">×</button></div>'; }).join(''); }
+    function draw() { box.innerHTML = rows.map(function (x, i) { return '<div class="edrow"><span class="dr-n">' + (i + 1) + '</span><input class="inp" type="date" min="2020-01-01" max="' + today() + '" value="' + e(x.d) + '" data-i="' + i + '" data-k="d"><input class="inp" list="edtypes" value="' + e(x.desc) + '" data-i="' + i + '" data-k="desc" placeholder="Description of concern"><button type="button" class="dr-x" data-rm="' + i + '"' + (rows.length < 2 ? ' disabled' : '') + ' aria-label="Remove">×</button></div>'; }).join(''); }
     draw();
-    box.addEventListener('input', function (ev) { var t = ev.target; if (t.dataset.i !== undefined) rows[+t.dataset.i][t.dataset.k] = t.value; });
+    box.addEventListener('input', function (ev) { var t = ev.target; if (t.dataset.i !== undefined) rows[+t.dataset.i][t.dataset.k] = t.dataset.k === 'd' ? fixYear(t.value) : t.value; });
     box.addEventListener('click', function (ev) { var b = ev.target.closest('[data-rm]'); if (b) { rows.splice(+b.dataset.rm, 1); draw(); } });
     $('#edadd', m).onclick = function () { rows.push({ d: '', desc: (rows[rows.length - 1] || {}).desc || '', inc: 0 }); draw(); };
     var done = false; function fin(v) { if (done) return; done = true; try { m.close(); } catch (x) {} ok(v); }
