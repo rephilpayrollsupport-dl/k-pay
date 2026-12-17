@@ -230,7 +230,7 @@ async function page(title, kicker, html) {
     '<div class="row"><a class="btn sm ghost" href="#/password">Password</a><button class="btn sm ghost" id="logout" type="button">Log out</button></div></div></aside>' +
     '<div class="backdrop" id="backdrop"></div><div class="main"><header class="mtop"><button class="ib" id="menu" type="button" aria-label="Menu">☰</button><img src="psMark.png" alt=""><div class="mt-t"><b>' + e(title) + '</b><span>' + e(S.prog ? (S.me.role === 'station' ? PROGS[S.prog] + ' · ' + ((S.stById[S.me.station_id] || {}).name || '') : 'Head-Office Employees') : 'K-Pay') + '</span></div></header>' +
     '<header class="phead"><div>' + (kicker ? '<div class="kick">' + e(kicker) + '</div>' : '') + '<h1>' + e(title) + '</h1></div></header>' +
-    '<div class="page" id="pg">' + fl + html + '</div><footer class="foot">K-Pay · Kaagapay sa Payroll · Payroll Concerns and Resolution Portal · <b>v8.3</b></footer></div></div>' +
+    '<div class="page" id="pg">' + fl + html + '</div><footer class="foot">K-Pay · Kaagapay sa Payroll · Payroll Concerns and Resolution Portal · <b>v8.4</b></footer></div></div>' +
     (S.me.role !== 'admin' ? '<button type="button" class="vfab" id="vfab" aria-label="Message Payroll Support on Viber"><span class="vf-i">' + VIBER_SVG + '</span><span class="vf-t">Message Payroll Support</span></button>' : '') +
     '<nav class="tabs">' + tabsFor().map(function (t) { return t[0] === 'menu' ? '<button type="button" class="tab" id="tabmenu"><i>' + t[1] + '</i><span>' + t[2] + '</span></button>' : '<a class="tab ' + (navOn(t[0]) ? 'on' : '') + '" href="#/' + t[0] + '"><i>' + t[1] + '</i><span>' + e(t[2]) + '</span>' + (counts[t[0]] ? '<em>' + counts[t[0]] + '</em>' : '') + '</a>'; }).join('') + '</nav>';
   function drawer(o) { document.body.classList.toggle('drawer', o); }
@@ -1021,8 +1021,11 @@ PAGES.view = async function () {
   if (!admin && S.me.role === 'station' && c.prog !== S.prog) { S.prog = c.prog; try { sessionStorage.setItem('pc_prog', S.prog); } catch (x) {} }
   var mine = c.user_id === S.me.id || (S.me.role === 'station' && c.station_id === S.me.station_id), ds = String(c.dates).split(',').filter(Boolean), it = itemsOf(c);
   var log = must(await sb.from('concern_log').select('*').eq('concern_id', id).order('id')) || [];
-  var att = c.prog === 'CAP' && c.emp_id ? (must(await sb.from('attendance').select('*').eq('emp_id', c.emp_id).in('d', ds).order('d')) || []) : [];
-  var head = []; if (att.length) { var w = must(await sb.from('att_weeks').select('head').eq('week', att[att.length - 1].week).maybeSingle()); head = (w && w.head) || []; }
+  // HR attendance: every week (whole cut-off) that has a date of this concern; the concern's dates are highlighted blue
+  var att0 = c.prog === 'CAP' && c.emp_id ? (must(await sb.from('attendance').select('week,d').eq('emp_id', c.emp_id).in('d', ds)) || []) : [];
+  var aw = Array.from(new Set(att0.map(function (a) { return a.week; }))).sort();
+  var att = aw.length ? (must(await sb.from('attendance').select('*').eq('emp_id', c.emp_id).in('week', aw).order('d')) || []) : [];
+  var wmeta = aw.length ? (must(await sb.from('att_weeks').select('week,week_end,head,file_name').in('week', aw)) || []) : [];
   var dupes = [];
   if (admin) {
     var same = must(await sb.from('concerns').select('id,dates,status').eq('prog', c.prog).neq('id', id).neq('status', 'Rejected').eq(c.emp_id ? 'emp_id' : 'emp_name', c.emp_id || c.emp_name)) || [];
@@ -1037,12 +1040,25 @@ PAGES.view = async function () {
     '<div><dt>HDI code</dt><dd><span class="hdi">' + e(hdiOf(c)) + '</span> ' + e(hdiName(hdiOf(c))) + '</dd></div><div><dt>Raised</dt><dd>' + e(c.submitted_at ? dtime(c.submitted_at) : 'Not yet submitted') + '</dd></div></dl>' +
     '<div class="tw"><table class="t ditems"><thead><tr><th>#</th><th>Date</th><th>Description of Concern</th></tr></thead><tbody>' + effItems(c).map(function (x, i) { var d = D(x.d), o = (it.filter(function (y) { return y.d === x.d; })[0] || {}).desc; return '<tr><td>' + (i + 1) + '</td><td class="nowrap"><b>' + DAY[d.getDay()] + ', ' + e(mdy(x.d)) + '</b></td><td>' + e(x.desc || '') + (o && o !== x.desc ? '<small class="chg">Raised as “' + e(o) + '” — corrected by the Payroll team</small>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
   if (att.length) {
-    var skip = ['company', 'employee', 'biometrics id', 'employee name', 'location', 'position title', 'date hired'], cols = [];
-    head.forEach(function (x, n) { if (skip.indexOf(String(x).toLowerCase()) < 0) cols.push(n); });
-    h += '<div class="card attsum"><div class="as-h"><div><div class="kick">HR ATTENDANCE SUMMARY</div><h3>Dates of this concern</h3></div></div><div class="tw as-tw"><table class="t as-t"><thead><tr>' +
-      (cols.length ? cols.map(function (n) { return '<th>' + e(head[n]) + '</th>'; }).join('') : '<th>Date</th><th>Shift</th><th>In</th><th>Out</th><th>Work</th><th>Late</th><th>OT</th><th>Tags</th>') + '<th>Check</th></tr></thead><tbody>' +
-      att.map(function (a) { var f = attFlags(a); return '<tr class="on">' + (cols.length && a.raw ? cols.map(function (n) { return '<td' + (String(head[n]).toLowerCase() === 'tags' ? ' class="tg"' : '') + '>' + e(a.raw[n]) + '</td>'; }).join('') : '<td>' + e(a.d) + '</td><td>' + e(a.shift) + '</td><td>' + e(a.card_in) + '</td><td>' + e(a.card_out) + '</td><td>' + (+a.work) + '</td><td>' + (+a.late) + '</td><td>' + (+a.ot) + '</td><td class="tg">' + e(a.tags) + '</td>') + '<td class="flags">' + (f.length ? f.map(function (z) { return '<span class="fl ' + z[0] + '">' + e(z[1]) + '</span>'; }).join('') : '<span class="fl f-ok">OK</span>') + '</td></tr>'; }).join('') + '</tbody></table></div>' +
-      (att.length < ds.length ? '<p class="muted small">No HR attendance uploaded for: ' + e(ds.filter(function (d) { return !att.some(function (a) { return a.d === d; }); }).map(md).join(', ')) + '.</p>' : '') + '</div>';
+    var skip = ['company', 'employee', 'biometrics id', 'employee name', 'location', 'position title', 'date hired'], SUMK = ['work', 'late', 'ot', 'nd', 'ut', 'present', 'absent', 'halfday'], SUML = { work: 'Work hrs', late: 'Late hrs', ot: 'OT hrs', nd: 'Night diff hrs', ut: 'Undertime hrs', present: 'Present', absent: 'Absent', halfday: 'Halfday' };
+    var nIn = att.filter(function (a) { return ds.indexOf(a.d) >= 0; }).length;
+    h += '<div class="card attsum"><div class="as-h"><div><div class="kick">HR ATTENDANCE SUMMARY · WHOLE CUT-OFF</div><h3>' + e(c.emp_name) + '</h3><p class="muted small">Every day of the week(s) HR uploaded. The dates of this concern are <span class="hl-key">highlighted blue</span>.</p></div>' +
+      (aw.length > 1 ? '<div class="as-jump">' + aw.map(function (w) { var m = wmeta.filter(function (x) { return x.week === w; })[0] || {}; var n = ds.filter(function (d) { return d >= w && d <= (m.week_end || addDays(w, 6)); }).length; return '<a href="#vwk-' + w + '" data-vjump="' + w + '" class="' + (n ? 'has' : '') + '">' + e(plabel(w, m.week_end || addDays(w, 6))) + (n ? ' <b>' + n + '</b>' : '') + '</a>'; }).join('') + '</div>' : '') + '</div>' +
+      aw.map(function (w) {
+        var m = wmeta.filter(function (x) { return x.week === w; })[0] || {}, head = m.head || [], rows = att.filter(function (a) { return a.week === w; }), cols = [];
+        head.forEach(function (x, n) { if (skip.indexOf(String(x).toLowerCase()) < 0) cols.push(n); });
+        var useRaw = cols.length && rows[0] && rows[0].raw && rows[0].raw.length, tot = {}; SUMK.forEach(function (k) { tot[k] = 0; }); rows.forEach(function (r) { SUMK.forEach(function (k) { tot[k] += +r[k] || 0; }); });
+        var inC = rows.filter(function (r) { return ds.indexOf(r.d) >= 0; }).length;
+        return '<div class="as-week" id="vwk-' + w + '"><div class="as-wh"><b>Week ' + e(plabel(w, m.week_end || addDays(w, 6), true)) + '</b>' + (inC ? '<span class="pill hot">' + inC + ' date(s) in this concern</span>' : '') + (m.file_name ? '<small class="muted">' + e(m.file_name) + '</small>' : '') + '</div>' +
+          '<div class="tw as-tw"><table class="t as-t"><thead><tr><th></th>' + (useRaw ? cols.map(function (n) { return '<th>' + e(head[n]) + '</th>'; }).join('') : '<th>Date</th><th>Shift</th><th>Card in</th><th>Card out</th><th>Work</th><th>Late</th><th>OT</th><th>ND</th><th>UT</th><th>Paid</th><th>Tags</th>') + '<th>Check</th></tr></thead><tbody>' +
+          rows.map(function (a) { var f = attFlags(a), on = ds.indexOf(a.d) >= 0, rest = /rest day/i.test(a.shift);
+            return '<tr class="' + (on ? 'on ' : '') + (f.length ? 'check ' : '') + (rest ? 'rest' : '') + '"><td class="c">' + (on ? '<span class="tick">✓</span>' : '') + '</td>' +
+              (useRaw ? cols.map(function (n) { return '<td' + (String(head[n]).toLowerCase() === 'tags' ? ' class="tg"' : '') + '>' + e(a.raw[n]) + '</td>'; }).join('')
+                : '<td class="nowrap"><b>' + e(md(a.d)) + '</b></td><td>' + e(a.shift) + '</td><td>' + e(String(a.card_in).slice(11)) + '</td><td>' + e(String(a.card_out).slice(11)) + '</td><td>' + (+a.work) + '</td><td>' + (+a.late) + '</td><td>' + (+a.ot) + '</td><td>' + (+a.nd) + '</td><td>' + (+a.ut) + '</td><td>' + e(a.paid) + '</td><td class="tg">' + e(a.tags) + '</td>') +
+              '<td class="flags">' + (f.length ? f.map(function (z) { return '<span class="fl ' + z[0] + '">' + e(z[1]) + '</span>'; }).join('') : '<span class="fl f-ok">' + (rest ? 'Rest day' : 'OK') + '</span>') + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+          '<div class="as-tot">' + SUMK.map(function (k) { var v = Math.round(tot[k] * 100) / 100; return '<div class="' + (k === 'absent' && v ? 'bad' : (k === 'late' || k === 'ut') && v ? 'warn' : '') + '"><b>' + v + '</b><span>' + SUML[k] + '</span></div>'; }).join('') + '</div></div>';
+      }).join('') +
+      (nIn < ds.length ? '<p class="muted small pad">No HR attendance uploaded for: ' + e(ds.filter(function (d) { return !att.some(function (a) { return a.d === d; }); }).map(md).join(', ')) + '.</p>' : '') + '</div>';
   } else if (c.prog === 'CAP') h += '<p class="muted small">No HR attendance uploaded for these dates yet.</p>';
   if (admin && c.hr_note && c.status === 'Endorsed') h += '<div class="alert info"><b>Notes for HR:</b><br>' + e(c.hr_note).replace(/\n/g, '<br>') + '</div>';
   if (c.admin_note && ['Returned', 'Rejected', 'Validated', 'Endorsed'].indexOf(c.status) >= 0) h += '<div class="alert ' + (c.status === 'Returned' ? 'warn' : c.status === 'Rejected' ? 'bad' : 'ok') + '"><b>Note from the Payroll team:</b><br>' + e(c.admin_note).replace(/\n/g, '<br>') + '</div>';
@@ -1070,6 +1086,7 @@ PAGES.view = async function () {
   h += '<div class="card"><h3>History</h3><ol class="tline"><li><b>Created</b><span>' + e(dtime(c.created_at)) + '</span></li>' + log.map(function (l) { return '<li class="tl-' + e(l.action.split(' ')[0].toLowerCase()) + '"><b>' + e(l.action) + '</b><span>' + e(dtime(l.at)) + ' · ' + e(l.who) + '</span>' + (l.note ? '<p>' + e(l.note).replace(/\n/g, '<br>') + '</p>' : '') + diffBlock(l.changes) + '</li>'; }).join('') + '</ol></div></div></div>';
   var pg = await page(ref(id), PROGS[c.prog] + ' · ' + place(c), h);
   var emb = $('#empmatch', pg); if (emb) empMatchBox(c, emb);
+  $$('[data-vjump]', pg).forEach(function (a) { a.onclick = function (ev) { ev.preventDefault(); var t = document.getElementById('vwk-' + a.dataset.vjump); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); }; });
   async function nextSub() { var n = must(await sb.from('concerns').select('id').eq('status', 'Submitted').neq('id', id).order('prog').order('cutoff').order('id').limit(1)); return n && n[0] ? n[0].id : null; }
   var hnf = $('#hnf', pg); if (hnf) hnf.onsubmit = async function (ev) { ev.preventDefault(); var v = hnf.hrnote.value.trim().slice(0, 500); await run('Saving…', async function () { must(await sb.from('concerns').update({ hr_note: v }).eq('id', id)); await logAct(id, 'Notes for HR updated', v); }); toast('✓ Notes for HR saved.'); };
   var hf = $('#hf', pg); if (hf) hf.onsubmit = async function (ev) {
