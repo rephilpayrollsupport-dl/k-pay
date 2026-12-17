@@ -912,3 +912,24 @@ tr.noab-r td{background:#FFFBEA}
 @media (max-width:700px){.mtab tr.mg td{display:block}.mtab tr.mg strong{float:none;display:block;margin-top:4px}}
 @media (max-width:700px){.mtab tr.mg td{grid-column:1/-1}.mtab td[data-l="#"]{display:none}.mtab tr{grid-template-columns:1fr 1fr}}
 @media (max-width:700px){.mtab td.acts{display:flex;gap:6px;flex-wrap:wrap}.mtab td.acts .btn{flex:1 1 auto;width:auto}}
+/* ---------- v8 polish: smooth ---------- */
+html{scroll-behavior:smooth}
+html.kp-loading::before{content:"";position:fixed;top:0;left:0;height:3px;width:40%;z-index:9999;background:linear-gradient(90deg,var(--red),#FFD200,var(--navy));border-radius:0 3px 3px 0;animation:kpbar 1.1s ease-in-out infinite}
+@keyframes kpbar{0%{left:-40%;width:40%}60%{left:40%;width:50%}100%{left:100%;width:20%}}
+.btn{transition:filter .15s,background .15s,transform .08s,box-shadow .15s}.btn:active{transform:translateY(1px) scale(.99)}
+.btn:focus-visible,.inp:focus-visible,a:focus-visible{outline:3px solid rgba(30,111,230,.35);outline-offset:2px}
+dialog.kmodal[open]{animation:kmin .18s ease-out}dialog.kmodal::backdrop{background:rgba(15,31,91,.45);animation:kmfade .18s ease-out}
+@keyframes kmin{from{opacity:0;transform:translateY(10px) scale(.98)}}@keyframes kmfade{from{opacity:0}}
+.t tbody tr{transition:background .12s}.t tbody tr:not(.mg):not(.gh-hdi):not(.gh-grp):hover{background:#F7F9FD}
+.toast{transition:transform .2s ease,opacity .2s ease}
+.side nav a{transition:background .15s,color .15s}
+.itl{display:flex;flex-direction:column;gap:4px}.itl span{line-height:1.35;min-height:1.35em}
+.mtab td .amt{color:var(--green);margin-left:4px}.mtab td .badge+small,.mtab td .ob+small{margin-top:4px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+@media (min-width:701px){.mtab td.cname{min-width:190px}.mtab td[data-l="Description of Concern"]{min-width:260px}.mtab td[data-l="Status · HR result"]{min-width:200px;max-width:280px}}
+@media (min-width:701px){.mtab td.cname{min-width:170px}.mtab td[data-l="Description of Concern"]{min-width:220px}.mtab td[data-l="Status · HR result"]{min-width:170px;max-width:240px}.mtab td.acts{white-space:normal;width:1%}.mtab td.acts .btn{display:flex;width:100%;margin:0 0 6px;white-space:nowrap}.mtab td.acts .btn:last-child{margin-bottom:0}}
+.mtab td.stc .macts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.mtab td.stc .macts .btn{min-height:32px;padding:6px 10px;font-size:12.5px}
+@media (min-width:701px){.mtab td.cname{min-width:150px}.mtab td[data-l="Description of Concern"]{min-width:190px}.mtab td[data-l="Status · HR result"]{min-width:190px;max-width:260px}}
+@media (max-width:700px){.mtab td.stc{grid-column:1/-1}.mtab td.stc .macts .btn{flex:1 1 auto}}
+@media (min-width:701px){.mtab td.cname{min-width:135px}.mtab td[data-l="Description of Concern"]{min-width:165px}.mtab td[data-l="Status · HR result"]{min-width:165px;max-width:215px}.mtab th,.mtab td{padding-left:10px;padding-right:10px}}
+.mtab td.stc .macts .btn{width:auto!important;flex:1 1 auto;margin:0!important}
