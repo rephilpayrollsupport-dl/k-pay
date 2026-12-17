@@ -100,7 +100,7 @@ function tenure(dh, id) {
   var yy = String(id || '').match(/^(20\d\d|19\d\d)\d{4,}$/); if (yy) { var n = new Date().getFullYear() - +yy[1]; return { t: n < 1 ? 'Under 1 yr' : '~' + n + ' yr' + (n > 1 ? 's' : ''), since: 'Est. from the employee ID (hired ' + yy[1] + ')', m: n * 12, est: true }; }
   return null;
 }
-function tenureCell(x) { var t = tenure(x.date_hired, x.emp_id || x.id); if (!t) return '<span class="muted">—</span>'; var lv = t.m >= 60 ? 't5' : t.m >= 24 ? 't2' : t.m >= 12 ? 't1' : 't0'; return '<span class="ten ' + lv + (t.est ? ' est' : '') + '" title="' + e(t.since) + '">' + e(t.t) + '</span><small>' + e(t.est ? 'estimated' : t.since.replace('Hired ', 'since ')) + '</small>'; }
+function tenureCell(x) { var t = tenure(x.date_hired, x.emp_id || x.id); if (!t) return '<span class="muted">—</span>'; var lv = t.m >= 60 ? 't5' : t.m >= 24 ? 't2' : t.m >= 12 ? 't1' : 't0'; return '<span class="ten ' + lv + (t.est ? ' est' : '') + '" title="' + e(t.since) + '">' + e(t.t) + '</span>'; }
 function datesLabel(csv, year) {
   var ds = String(csv || '').split(',').filter(Boolean).sort(), out = [], last = '';
   ds.forEach(function (d) { var x = D(d), m = MON[x.getMonth()]; out.push((m === last ? '' : m + ' ') + x.getDate()); last = m; });
@@ -180,6 +180,7 @@ var PAGES = {}, ADMIN_PAGES = ['validate', 'endorse', 'batches', 'batch', 'all',
 var routing = false;
 async function route() {
   if (routing) return; routing = true;
+  var lt = setTimeout(function () { document.documentElement.classList.add('kp-loading'); }, 120);   // thin bar on top while the page loads
   try {
     var r = parseHash(); S.route = r.page; S.q = r.q;
     if (!S.me) { if (r.page !== 'signup') r.page = 'login'; return await (PAGES[r.page])(); }
@@ -193,7 +194,7 @@ async function route() {
     if (!PAGES[r.page]) return go('home');
     window.scrollTo(0, 0); document.body.classList.remove('drawer');
     await PAGES[r.page]();
-  } catch (er) { console.error(er); toast(e(errText(er)), true); } finally { routing = false; }
+  } catch (er) { console.error(er); toast(e(errText(er)), true); } finally { routing = false; clearTimeout(lt); document.documentElement.classList.remove('kp-loading'); }
 }
 window.addEventListener('hashchange', route);
 
@@ -512,13 +513,16 @@ async function tableImage(o) {
   function font(w, sz) { x.font = w + ' ' + Math.round(sz) + 'px ' + F; }
   function rr(X, Y, w, h, r) { x.beginPath(); if (x.roundRect) x.roundRect(X, Y, w, h, r); else x.rect(X, Y, w, h); x.fill(); }
   function wrap(txt, maxW) { var out = []; String(txt == null ? '' : txt).split('\n').forEach(function (para) { var words = para.split(' '), cur = ''; words.forEach(function (w) { var t = cur ? cur + ' ' + w : w; if (x.measureText(t).width > maxW && cur) { out.push(cur); cur = w; } else cur = t; }); while (x.measureText(cur).width > maxW && cur.length > 3) { var k = cur.length; while (k > 1 && x.measureText(cur.slice(0, k)).width > maxW) k--; out.push(cur.slice(0, k)); cur = cur.slice(k); } out.push(cur); }); return out; }
-  var COLS = [['#', 40, 'c'], ['Name of Employee', 222, 'l'], ['Date(s)', 116, 'l'], ['Description of Concern', 250, 'l'], ['HR Remarks', 248, 'l'], ['Amount', 124, 'r']], TW = W - 2 * P, PADX = 10, LH = 22;
+  var COLS = o.cols || [['#', 40, 'c', '#'], ['Name of Employee', 222, 'l', 'name'], ['Date(s)', 116, 'l', 'dates'], ['Description of Concern', 250, 'l', 'desc'], ['HR Remarks', 248, 'l', 'rem'], ['Amount', 124, 'r', 'amt']], TW = W - 2 * P, PADX = 10, LH = 22;
   var sx = [P]; COLS.forEach(function (c, i) { sx.push(sx[i] + c[1]); });
-  // measure rows
+  var CI = {}; COLS.forEach(function (c, i) { CI[c[3]] = i; }); var cw = function (k) { return COLS[CI[k]][1] - 2 * PADX; };
+  // measure rows (with items: each date sits on the same line as its description)
   (o.sections || []).forEach(function (sc) { sc.rows.forEach(function (r) {
-    font('800', 17); r._n = wrap(r.name, COLS[1][1] - 2 * PADX); font('600', 13.5); r._s = r.sub ? wrap(r.sub, COLS[1][1] - 2 * PADX) : [];
-    font('600', 16); r._d = wrap(r.dates, COLS[2][1] - 2 * PADX); r._e = wrap(r.desc, COLS[3][1] - 2 * PADX); r._r = wrap(r.rem || '—', COLS[4][1] - 2 * PADX);
-    r._h = Math.max(r._n.length * LH + r._s.length * 18, r._d.length * LH, r._e.length * LH, r._r.length * LH, LH) + 20; }); });
+    font('800', 17); r._n = wrap(r.name, cw('name')); font('600', 13.5); r._s = r.sub ? wrap(r.sub, cw('name')) : [];
+    font('600', 16); r._c = {}; var hs = [r._n.length * LH + r._s.length * 18, LH];
+    if (r.items && CI.dates !== undefined && CI.desc !== undefined) { r._it = r.items.map(function (it) { font('700', 16); var a = wrap(it.d, cw('dates')); font('600', 16); var b = wrap(it.desc, cw('desc')); return { a: a, b: b, h: Math.max(a.length, b.length) * LH }; }); hs.push(r._it.reduce(function (t, z) { return t + z.h + 4; }, -4)); }
+    COLS.forEach(function (c) { var k = c[3]; if (k === '#' || k === 'name' || k === 'amt' || (r._it && (k === 'dates' || k === 'desc'))) return; font(k === 'dates' ? '700' : '600', 16); r._c[k] = wrap(r[k] || (k === 'rem' ? '—' : ''), cw(k)); hs.push(r._c[k].length * LH); });
+    r._h = Math.max.apply(null, hs) + 20; }); });
   font('600', 20); var noteL = o.note ? wrap(o.note, TW - 96) : [], NOTEH = o.note ? 40 + noteL.length * 29 : 0;
   var HB = 340, y0 = HB + 22, STATS = o.stats && o.stats.length ? 122 : 0, BAN = o.banner ? 78 : 0, SHEAD = 56, THEAD = 40;
   var H = y0 + (STATS ? STATS + 18 : 0) + (BAN ? BAN + 18 : 0) + (NOTEH ? NOTEH + 22 : 0) +
@@ -569,17 +573,16 @@ async function tableImage(o) {
       if (k % 2) { x.fillStyle = '#F8F9FC'; x.fillRect(P, ry, TW, r._h); }
       x.fillStyle = '#E3E6EF'; x.fillRect(P, ry, TW, 1);
       var ty = ry + 10 + 16;
-      font('800', 16); x.fillStyle = '#5F6680'; x.textAlign = 'center'; x.fillText(String(k + 1), (sx[0] + sx[1]) / 2, ty); x.textAlign = 'left';
-      font('800', 17); x.fillStyle = '#0F1F5B'; r._n.forEach(function (l, j) { x.fillText(l, sx[1] + PADX, ty + j * LH); });
-      font('600', 13.5); x.fillStyle = '#5F6680'; r._s.forEach(function (l, j) { x.fillText(l, sx[1] + PADX, ty + r._n.length * LH + j * 18 - 2); });
-      font('700', 16); x.fillStyle = '#1D2133'; r._d.forEach(function (l, j) { x.fillText(l, sx[2] + PADX, ty + j * LH); });
-      font('600', 16); r._e.forEach(function (l, j) { x.fillText(l, sx[3] + PADX, ty + j * LH); });
-      x.fillStyle = r.remColor || '#5F6680'; r._r.forEach(function (l, j) { x.fillText(l, sx[4] + PADX, ty + j * LH); });
-      if (r.amt) { font('800', 17); x.fillStyle = r.amtColor || '#1E7A4C'; x.textAlign = 'right'; x.fillText(r.amt, sx[6] - PADX, ty); x.textAlign = 'left'; }
-      else { font('600', 16); x.fillStyle = '#B0B6C8'; x.textAlign = 'right'; x.fillText('—', sx[6] - PADX, ty); x.textAlign = 'left'; }
+      COLS.forEach(function (c, ci) { var kk = c[3], X0 = sx[ci] + PADX;
+        if (kk === '#') { font('800', 16); x.fillStyle = '#5F6680'; x.textAlign = 'center'; x.fillText(String(k + 1), (sx[ci] + sx[ci + 1]) / 2, ty); x.textAlign = 'left'; return; }
+        if (kk === 'name') { font('800', 17); x.fillStyle = '#0F1F5B'; r._n.forEach(function (l, j) { x.fillText(l, X0, ty + j * LH); }); font('600', 13.5); x.fillStyle = '#5F6680'; r._s.forEach(function (l, j) { x.fillText(l, X0, ty + r._n.length * LH + j * 18 - 2); }); return; }
+        if (kk === 'amt') { x.textAlign = 'right'; if (r.amt) { font('800', 17); x.fillStyle = r.amtColor || '#1E7A4C'; x.fillText(r.amt, sx[ci + 1] - PADX, ty); } else { font('600', 16); x.fillStyle = '#B0B6C8'; x.fillText('—', sx[ci + 1] - PADX, ty); } x.textAlign = 'left'; return; }
+        if (r._it && (kk === 'dates' || kk === 'desc')) { var oy = 0; r._it.forEach(function (z) { font(kk === 'dates' ? '700' : '600', 16); x.fillStyle = '#1D2133'; (kk === 'dates' ? z.a : z.b).forEach(function (l, j) { x.fillText(l, X0, ty + oy + j * LH); }); oy += z.h + 4; }); return; }
+        font(kk === 'dates' ? '700' : '600', 16); x.fillStyle = kk === 'rem' ? (r.remColor || '#5F6680') : kk === 'pay' ? '#1C64C2' : '#1D2133'; (r._c[kk] || []).forEach(function (l, j) { x.fillText(l, X0, ty + j * LH); });
+      });
       ry += r._h;
     });
-    if (sc.total !== undefined && sc.total !== null) { x.fillStyle = col + '14'; x.fillRect(P, ry, TW, 46); x.fillStyle = '#E3E6EF'; x.fillRect(P, ry, TW, 1); font('800', 17); x.fillStyle = col; x.fillText(sc.totalLabel || 'TOTAL', sx[1] + PADX, ry + 29); x.textAlign = 'right'; x.fillText(sc.total, sx[6] - PADX, ry + 29); x.textAlign = 'left'; ry += 46; }
+    if (sc.total !== undefined && sc.total !== null) { x.fillStyle = col + '14'; x.fillRect(P, ry, TW, 46); x.fillStyle = '#E3E6EF'; x.fillRect(P, ry, TW, 1); font('800', 17); x.fillStyle = col; x.fillText(sc.totalLabel || 'TOTAL', sx[1] + PADX, ry + 29); x.textAlign = 'right'; x.fillText(sc.total, sx[COLS.length] - PADX, ry + 29); x.textAlign = 'left'; ry += 46; }
     x.restore(); x.strokeStyle = '#E3E6EF'; x.lineWidth = 1; x.beginPath(); if (x.roundRect) x.roundRect(P + .5, y + .5, TW - 1, bodyH - 1, 14); else x.rect(P, y, TW, bodyH); x.stroke();
     y += bodyH + 26;
   });
@@ -590,19 +593,16 @@ async function tableImage(o) {
   x.fillStyle = '#E8112D'; x.fillRect(0, H - 14, W / 3, 14); x.fillStyle = '#0F1F5B'; x.fillRect(W / 3, H - 14, W / 3, 14); x.fillStyle = '#FFD200'; x.fillRect(2 * W / 3, H - 14, W / 3, 14);
   return cv;
 }
-async function cutImage(cs, rows) {   // a picture of the cut-off's concerns, to send to the GC (v8: simple tables)
+async function cutImage(cs, rows) {   // a picture of the cut-off's concerns, to send to the GC: Name · Concern Date(s) · Description of Concern · Payroll Cut-off
   var emps = {}; rows.forEach(function (c) { emps[c.emp_id || c.emp_name] = 1; });
-  function row(c) { var it = effItems(c); return { name: c.emp_name, sub: [ref(c.id), c.emp_id, 'Payroll ' + paylabel(c)].filter(Boolean).join(' · '), dates: it.map(function (x) { return dshort(x.d); }).join('\n'),
-    desc: Array.from(new Set(it.map(function (x) { return String(x.desc || '').replace(INC_RE, ' (add-back incomplete)'); }))).join('\n'), rem: isDone(c) ? (c.hr_remarks || '') : stText(c) + (c.reraise_count ? ' · re-raised' : ''),
-    remColor: isDone(c) ? null : ({ Returned: '#B87700', Rejected: '#B50C20', Validated: '#1E7A4C', Endorsed: '#5B3CC4' }[c.status] || '#1C64C2'), amt: c.outcome === 'With Add-back' && c.amount !== null ? peso(c.amount) : '' }; }
-  var by = function (f) { return rows.filter(f); }, WA = by(function (c) { return isDone(c) && c.outcome === 'With Add-back'; }), NA = by(function (c) { return isDone(c) && c.outcome === 'No Add-back'; }),
-    CP = by(function (c) { return isDone(c) && c.outcome === 'Complete Payment'; }), IP = by(function (c) { return !isDone(c); }), tot = WA.reduce(function (t, c) { return t + (+c.amount || 0); }, 0);
-  var secs = [['WITH ADD-BACK', 'HR added it back. Amount to be reflected on the payroll.', WA, '#1E7A4C'], ['NO ADD-BACK', 'Not added back. Read HR’s remarks.', NA, '#B87700'], ['COMPLETE PAYMENT', 'Already paid in full.', CP, '#5B3CC4'], ['NOT YET DONE', 'Still with the Payroll team or HR. Status is in the HR Remarks column.', IP, '#1C64C2']]
-    .filter(function (z) { return z[2].length; }).map(function (z) { return { title: z[0], expl: z[1], color: z[3], rows: z[2].map(row), total: z[0] === 'WITH ADD-BACK' ? peso(tot) : null, totalLabel: 'TOTAL ADD-BACK' }; });
+  var list = rows.slice().sort(function (a, b) { return a.emp_name.localeCompare(b.emp_name) || String(payOf(a)[0]).localeCompare(payOf(b)[0]); });
+  var sec = { title: 'PAYROLL CONCERNS', expl: 'Raised in the cut-off ' + plabel(cs[0], cs[1], true) + '.', color: '#0F1F5B',
+    rows: list.map(function (c) { return { name: c.emp_name, items: effItems(c).map(function (x) { return { d: dshort(x.d), desc: String(x.desc || '').replace(INC_RE, ' (add-back incomplete)') }; }), pay: paylabel(c) }; }) };
   var sub = (S.prog === 'HO' ? 'Head-Office Employees' : PROGS[S.prog]) + ((S.stById[S.me.station_id] || {}).name && S.me.role === 'station' ? ' · ' + S.stById[S.me.station_id].name : '');
   var cv = await tableImage({ kicker: 'K-PAY · PAYROLL CONCERNS', title: ownerName(), sub: sub, pill: ['RAISED IN CUT-OFF', plabel(cs[0], cs[1], true)],
-    stats: [[rows.length, rows.length === 1 ? 'Concern' : 'Concerns', Object.keys(emps).length + ' employee(s)', '#E8112D'], [WA.length, 'With add-back', peso(tot), '#1E7A4C'], [NA.length + CP.length, 'No add-back / paid', CP.length + ' complete payment', '#B87700'], [IP.length, 'Not yet done', 'In process', '#1C64C2']],
-    sections: secs, footRight: ['K-Pay · Payroll Support, Stations Department', dtime(new Date())] });
+    cols: [['#', 44, 'c', '#'], ['Name', 292, 'l', 'name'], ['Concern Date(s)', 150, 'l', 'dates'], ['Description of Concern', 334, 'l', 'desc'], ['Payroll Cut-off', 180, 'l', 'pay']],
+    stats: [[rows.length, rows.length === 1 ? 'Concern' : 'Concerns', 'raised in this cut-off', '#E8112D'], [Object.keys(emps).length, Object.keys(emps).length === 1 ? 'Employee' : 'Employees', 'with concerns', '#1E6FE6']],
+    sections: rows.length ? [sec] : [], empty: 'No concern in this cut-off.', footRight: ['K-Pay · Payroll Support, Stations Department', dtime(new Date())] });
   return new Promise(function (ok) { cv.toBlob(function (bb) { ok(bb); }, 'image/png'); });
 }
 function sendPreview(cs, rows, fname) {   // see the picture first, then copy / save / share it
@@ -643,14 +643,14 @@ PAGES.mine = async function () {
     h += '<section class="cutsec' + (open ? ' open' : '') + '" data-cut="' + k + '"><header class="cs-h"><div class="cs-t"><small>' + (open ? '● OPEN · RAISED IN CUT-OFF' : 'RAISED IN CUT-OFF') + '</small><h3>' + e(plabel(X.s, X.e, true)) + '</h3><span class="muted small">' + (dl ? e(dueText(dl)) + ' · ' : '') + X.all.length + ' concern(s) · ' + Object.keys(emps).length + ' employee(s) · ' + Object.keys(pays).length + ' payroll cut-off(s)</span>' +
       '<div class="cs-chips">' + Object.keys(sc).map(function (t) { return '<span class="badge ' + (t === 'Done' ? 'oc' : 'b-' + t.toLowerCase()) + '">' + e(stLabel(t)) + ' · ' + sc[t] + '</span>'; }).join('') + '</div></div>' +
       '<div class="cs-acts"><button class="btn sendbtn" type="button" data-pv="' + k + '">🖼 View image &amp; send to GC</button></div></header>' +
-      '<div class="tw"><table class="t cards mtab"><thead><tr><th class="c">#</th><th>Name of Employee</th><th>Date(s)</th><th>Description of Concern</th><th>HR Remarks</th><th class="r">Amount</th><th></th></tr></thead><tbody>' +
+      '<div class="tw"><table class="t cards mtab"><thead><tr><th class="c">#</th><th>Name</th><th>Concern Date(s)</th><th>Description of Concern</th><th>Payroll Cut-off</th><th>Status · HR result</th></tr></thead><tbody>' +
       MGROUPS.map(function (G) { var L = X.shown.filter(G[2]); if (!L.length) return ''; var tot = L.reduce(function (t, c) { return t + (+c.amount || 0); }, 0);
-        return '<tr class="mg mg-' + G[3] + '"><td colspan="7"><b>' + G[0] + '</b><em>' + L.length + '</em><span>' + G[1] + '</span>' + (G[3] === 'wa' ? '<strong>' + peso(tot) + '</strong>' : '') + '</td></tr>' + L.map(function (c, n) { var it = effItems(c);
-          return '<tr><td class="c muted" data-l="#">' + (n + 1) + '</td><td class="cname"><b>' + e(c.emp_name) + '</b><small><a href="#/view?id=' + c.id + '">' + ref(c.id) + '</a>' + rrbadge(c) + ' · ' + e(c.emp_id || c.department || '') + ' · Payroll ' + e(paylabel(c)) + '</small></td>' +
-            '<td class="nowrap ml" data-l="Date(s)">' + e(it.map(function (x) { return dshort(x.d); }).join('\n')) + '</td><td class="ml" data-l="Description">' + e(Array.from(new Set(it.map(function (x) { return x.desc || ''; }))).join('\n')) + '</td>' +
-            '<td data-l="HR Remarks">' + (isDone(c) ? (c.hr_remarks ? e(c.hr_remarks) : '<span class="muted">—</span>') : badge(c.status) + (c.status === 'Returned' && c.admin_note ? '<small>' + e(String(c.admin_note).slice(0, 90)) + '</small>' : '')) + '</td>' +
-            '<td class="r nowrap" data-l="Amount">' + (c.outcome === 'With Add-back' && c.amount !== null ? '<b class="amt">' + peso(c.amount) + '</b>' : '<span class="muted">—</span>') + '</td>' +
-            '<td class="nowrap acts"><a class="btn sm ghost" href="#/view?id=' + c.id + '">View</a>' + (canEdit(c) ? ' <a class="btn sm" href="#/raise?id=' + c.id + '">✎ Edit</a>' : '') + (!isDone(c) ? ' <button class="btn sm amber" type="button" data-rr="' + c.id + '">↻ Re-raise</button>' : '') + (isDone(c) && c.outcome === 'With Add-back' ? ' ' + incBtn(c, true) : '') + '</td></tr>'; }).join('');
+        return '<tr class="mg mg-' + G[3] + '"><td colspan="6"><b>' + G[0] + '</b><em>' + L.length + '</em><span>' + G[1] + '</span>' + (G[3] === 'wa' ? '<strong>' + peso(tot) + '</strong>' : '') + '</td></tr>' + L.map(function (c, n) { var it = effItems(c);
+          var res = isDone(c) ? obadge(c.outcome) + (c.outcome === 'With Add-back' && c.amount !== null ? ' <b class="amt">' + peso(c.amount) + '</b>' : '') + (c.hr_remarks ? '<small>' + e(c.hr_remarks) + '</small>' : '')
+            : badge(c.status) + (c.status === 'Returned' && c.admin_note ? '<small>' + e(String(c.admin_note).slice(0, 90)) + '</small>' : '');
+          return '<tr><td class="c muted" data-l="#">' + (n + 1) + '</td><td class="cname"><b>' + e(c.emp_name) + '</b><small><a href="#/view?id=' + c.id + '">' + ref(c.id) + '</a>' + rrbadge(c) + '</small></td>' +
+            '<td class="nowrap" data-l="Concern Date(s)"><div class="itl">' + it.map(function (x) { return '<span>' + e(dshort(x.d)) + '</span>'; }).join('') + '</div></td><td data-l="Description of Concern"><div class="itl">' + it.map(function (x) { return '<span>' + e(x.desc || '') + '</span>'; }).join('') + '</div></td>' +
+            '<td class="nowrap" data-l="Payroll Cut-off"><span class="paypill">' + e(paylabel(c)) + '</span></td><td data-l="Status · HR result" class="stc">' + res + '<div class="macts"><a class="btn sm ghost" href="#/view?id=' + c.id + '">View</a>' + (canEdit(c) ? ' <a class="btn sm" href="#/raise?id=' + c.id + '">✎ Edit</a>' : '') + (!isDone(c) ? ' <button class="btn sm amber" type="button" data-rr="' + c.id + '">↻ Re-raise</button>' : '') + (isDone(c) && c.outcome === 'With Add-back' ? ' ' + incBtn(c, true) : '') + '</div></td></tr>'; }).join('');
       }).join('') + '</tbody></table></div>' + (X.shown.length < X.all.length ? '<p class="muted small pad">' + X.shown.length + ' of ' + X.all.length + ' shown (filter on). Copy and Save include all ' + X.all.length + '.</p>' : '') + '</section>';
   });
   var pgEl = await page('My Concerns', S.me.role === 'ho' ? 'Head-Office Employees' : ((S.stById[S.me.station_id] || {}).name || '') + ' · ' + PROGS[S.prog], h);
@@ -723,7 +723,7 @@ PAGES.att = async function () {
   var rows = wk ? await fetchAll(function () { return sb.from('attendance').select('emp_id,name,position,d,shift,card_in,card_out,work,late,ot,nd,ut,present,absent,halfday,paid,tags').eq('station_id', S.me.station_id).eq('week', wk.week).order('name').order('d'); }) : [];
   if (text) rows = rows.filter(function (r) { return (r.name + ' ' + r.emp_id).toLowerCase().indexOf(text) >= 0; });
   var people = {}; rows.forEach(function (r) { (people[r.emp_id] = people[r.emp_id] || { name: r.name, pos: r.position, rows: [] }).rows.push(r); });
-  var h = '<p class="muted">HR’s Attendance Processed for the CAPAREL of <b>' + e(st.name || '') + '</b>. Days that may need a concern are flagged. Tap <b>+ Raise</b> on a day to raise a concern with that date.</p>';
+  var h = '<p class="muted">HR’s Attendance Processed for the CAPAREL of <b>' + e(st.name || '') + '</b>. Days that may need a concern are flagged. To raise a concern, use <a href="#/raise"><b>Raise a Concern</b></a> — every concern is raised there.</p>';
   if (!weeks.length) h += '<div class="empty">The Payroll team has not uploaded any HR Attendance Processed yet.</div>';
   else {
     h += '<form class="filters" id="af"><select class="inp" name="w">' + weeks.map(function (w) { return '<option value="' + w.week + '"' + (w.week === wk.week ? ' selected' : '') + '>Week ' + e(plabel(w.week, w.week_end, true)) + (has[w.week] ? '' : ' · no rows for your station') + '</option>'; }).join('') + '</select><input class="inp" type="search" name="q" value="' + e(S.q.q || '') + '" placeholder="Search a CAPAREL by name or ID…"><button class="btn">Search</button></form>';
@@ -731,8 +731,8 @@ PAGES.att = async function () {
     if (!ks.length) h += '<div class="empty">' + (text ? 'No CAPAREL matches “' + e(S.q.q) + '” in this week.' : 'No attendance rows for your station in this week.') + '</div>';
     ks.forEach(function (k) {
       var P = people[k], tot = { work: 0, late: 0, ot: 0, ut: 0, absent: 0 }; P.rows.forEach(function (r) { for (var t in tot) tot[t] += +r[t] || 0; });
-      h += '<div class="card flush attp"><div class="ch pad"><div><b>' + e(P.name) + '</b> <span class="muted small">' + e(k) + ' · ' + e(P.pos) + '</span></div><div class="row"><span class="muted small">Work ' + (Math.round(tot.work * 100) / 100) + 'h · Late ' + (Math.round(tot.late * 100) / 100) + 'h · OT ' + (Math.round(tot.ot * 100) / 100) + 'h · Absent ' + tot.absent + '</span><a class="btn sm" href="#/raise?emp=' + encodeURIComponent(k) + '">+ Raise</a></div></div><div class="tw"><table class="t as-t"><thead><tr><th>Date</th><th>Shift</th><th>Card in</th><th>Card out</th><th>Work</th><th>Late</th><th>OT</th><th>ND</th><th>UT</th><th>Paid</th><th>Check</th><th></th></tr></thead><tbody>' +
-        P.rows.map(function (r) { var f = attFlags(r), x = D(r.d); return '<tr class="' + (f.length ? 'check' : '') + '"><td class="nowrap"><b>' + DAY[x.getDay()] + ', ' + e(md(r.d)) + '</b></td><td>' + e(r.shift) + '</td><td>' + e(String(r.card_in).slice(11)) + '</td><td>' + e(String(r.card_out).slice(11)) + '</td><td>' + (+r.work) + '</td><td>' + (+r.late) + '</td><td>' + (+r.ot) + '</td><td>' + (+r.nd) + '</td><td>' + (+r.ut) + '</td><td>' + e(r.paid) + '</td><td class="flags">' + (f.length ? f.map(function (z) { return '<span class="fl ' + z[0] + '">' + e(z[1]) + '</span>'; }).join('') : '<span class="fl f-ok">OK</span>') + '</td><td>' + (r.d <= today() ? '<a class="btn sm ghost" href="#/raise?emp=' + encodeURIComponent(k) + '&dates=' + r.d + '">+ Raise</a>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
+      h += '<div class="card flush attp"><div class="ch pad"><div><b>' + e(P.name) + '</b> <span class="muted small">' + e(k) + ' · ' + e(P.pos) + '</span></div><div class="row"><span class="muted small">Work ' + (Math.round(tot.work * 100) / 100) + 'h · Late ' + (Math.round(tot.late * 100) / 100) + 'h · OT ' + (Math.round(tot.ot * 100) / 100) + 'h · Absent ' + tot.absent + '</span></div></div><div class="tw"><table class="t as-t"><thead><tr><th>Date</th><th>Shift</th><th>Card in</th><th>Card out</th><th>Work</th><th>Late</th><th>OT</th><th>ND</th><th>UT</th><th>Paid</th><th>Check</th></tr></thead><tbody>' +
+        P.rows.map(function (r) { var f = attFlags(r), x = D(r.d); return '<tr class="' + (f.length ? 'check' : '') + '"><td class="nowrap"><b>' + DAY[x.getDay()] + ', ' + e(md(r.d)) + '</b></td><td>' + e(r.shift) + '</td><td>' + e(String(r.card_in).slice(11)) + '</td><td>' + e(String(r.card_out).slice(11)) + '</td><td>' + (+r.work) + '</td><td>' + (+r.late) + '</td><td>' + (+r.ot) + '</td><td>' + (+r.nd) + '</td><td>' + (+r.ut) + '</td><td>' + e(r.paid) + '</td><td class="flags">' + (f.length ? f.map(function (z) { return '<span class="fl ' + z[0] + '">' + e(z[1]) + '</span>'; }).join('') : '<span class="fl f-ok">OK</span>') + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
     });
   }
   var pg = await page('HR Attendance Processed', (st.name || '') + ' · CAPAREL', h);
@@ -1220,15 +1220,21 @@ PAGES.validate = async function () {
 };
 
 /* ================= HR layout + Excel (HR's format: No., Company, Name, Station, Date(s), Description, Payroll Cut-Off, Notes) ================= */
+var HR_CODE = { FGI: 'FGI', RBI: 'FAF', RAI: 'QEC', RMI: 'SUC', ASF: 'AFC', RGI: 'TCC', RASI: 'JSC', REPI: 'TFC', FFC: 'FFC', FFFCI: 'FFFCI' };
+function hrStation(c) {   // HR writes the station as "49-Sta. Maria - QEC" (number-name - company's new code)
+  var n = place(c), m = String(n).match(/^\s*(\d+)\s*-\s*(.*?)\s*-\s*([A-Za-z]+)\s*$/); if (!m) return n;
+  return m[1] + '-' + m[2] + ' - ' + (HR_CODE[m[3].toUpperCase()] || m[3].toUpperCase());
+}
 function hrRows(rows) {
   return rows.map(function (c) { var it = effItems(c), pp = payOf(c), hk = hdiOf(c);
-    return { id: c.id, ref: ref(c.id), group: grpOf(c), hdi: hk, company: c.seg === 'HO' ? 'Head Office' : (hdiName(hk) !== hk ? hdiName(hk) : c.company), name: c.emp_name, station: place(c),
+    return { id: c.id, ref: ref(c.id), group: grpOf(c), hdi: hk, company: c.seg === 'HO' ? 'Head Office' : (hdiName(hk) !== hk ? hdiName(hk) : c.company), name: c.emp_name, station: c.seg === 'HO' ? place(c) : hrStation(c),
       date: it.map(function (x) { return dshort(x.d); }).join('\n'), desc: descText(c), cutoff: hrCut(pp[0], pp[1]), pay: pp[0], payEnd: pp[1], raised: c.cutoff,
       notes: [c.hr_note || '', c.reraise_count ? 'Re-raised by the ' + (c.seg === 'HO' ? 'user' : 'station') + (c.reraise_count > 1 ? ' ×' + c.reraise_count : '') : ''].filter(Boolean).join(' · '), outcome: c.outcome, amount: c.amount, remarks: c.hr_remarks, test: isTestC(c) }; });
 }
-function sortHR(rows) {   // HDI code (Payroll's order) → this cut-off's payroll first → station → name
+function sortHR(rows) {   // HR's order (same as the Excel HR receives): HDI code → this cut-off's payroll first → station → name
+  function cmp(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
   return rows.sort(function (a, b) { var ha = hdiOf(a), hb = hdiOf(b), ca = payOf(a)[0] === a.cutoff ? 0 : 1, cb = payOf(b)[0] === b.cutoff ? 0 : 1;
-    return ((GRANK[grpOf(a)] === undefined ? 9 : GRANK[grpOf(a)]) - (GRANK[grpOf(b)] === undefined ? 9 : GRANK[grpOf(b)])) || (hdiRank(ha) - hdiRank(hb)) || ha.localeCompare(hb) || (ca - cb) || ((S.stById[a.station_id] || {}).no || 0) - ((S.stById[b.station_id] || {}).no || 0) || String(a.department).localeCompare(b.department) || a.emp_name.localeCompare(b.emp_name) || String(payOf(a)[0]).localeCompare(payOf(b)[0]); });
+    return (hdiRank(ha) - hdiRank(hb)) || cmp(ha, hb) || (ca - cb) || cmp(a.seg === 'HO' ? place(a) : hrStation(a), b.seg === 'HO' ? place(b) : hrStation(b)) || cmp(String(a.emp_name).toLowerCase(), String(b.emp_name).toLowerCase()) || cmp(String(payOf(a)[0]), String(payOf(b)[0])); });
 }
 async function hrExcel(H) {
   await needXLSX();
@@ -1238,24 +1244,15 @@ async function hrExcel(H) {
   var HS = { font: { name: 'Calibri', sz: 11, color: { rgb: '000000' } }, fill: { patternType: 'solid', fgColor: { rgb: 'FFFF00' } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true }, border: BOX };
   function body(c) { return { font: { name: 'Calibri', sz: 11 }, alignment: { horizontal: [0, 4, 6].indexOf(c) >= 0 ? 'center' : 'left', vertical: 'center', wrapText: true }, border: BOX }; }
   function sheet(rows) {
-    var aoa = [head].concat(rows.map(function (r, i) { var a = [i + 1, r.company, r.name, r.station, r.date, r.desc, r.cutoff, r.notes]; if (H.withResult) a = a.concat([r.outcome || '', r.amount !== null && r.amount !== '' && r.amount !== undefined ? +r.amount : '', r.remarks || '']); return a; }));
+    var aoa = [head].concat(rows.map(function (r, i) { var a = [i + 1, r.company, r.name, r.station, r.date, r.desc, r.cutoff, r.notes || null]; if (H.withResult) a = a.concat([r.outcome || '', r.amount !== null && r.amount !== '' && r.amount !== undefined ? +r.amount : '', r.remarks || '']); return a; }));
     var ws = XLSX.utils.aoa_to_sheet(aoa);
     for (var R = 0; R < aoa.length; R++) for (var C = 0; C < head.length; C++) { var ad = XLSX.utils.encode_cell({ r: R, c: C }); if (!ws[ad]) ws[ad] = { t: 's', v: '' }; ws[ad].s = R ? body(C) : HS; if (R && C === 9 && ws[ad].t === 'n') ws[ad].z = '₱#,##0.00'; }
     ws['!cols'] = [{ wch: 13 }, { wch: 27.3 }, { wch: 38.6 }, { wch: 23.3 }, { wch: 20.2 }, { wch: 46.1 }, { wch: 13 }, { wch: 54.4 }, { wch: 18 }, { wch: 16 }, { wch: 30 }];
-    ws['!rows'] = aoa.map(function (r, i) { if (!i) return { hpt: 15 }; var n = Math.max.apply(null, r.map(function (v) { return String(v).split('\n').length; })); return { hpt: Math.max(15, 15 * n) }; });
+    ws['!rows'] = aoa.map(function (r, i) { if (!i) return {}; var n = Math.max.apply(null, r.map(function (v) { return v === null ? 1 : String(v).split('\n').length; })); return n > 1 ? { hpt: 14.4 * n } : {}; });   // like HR's file: 14.4 pt per line
     ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: aoa.length - 1, c: head.length - 1 } }) }; return ws;
   }
   var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, sheet(H.rows), 'Sheet1');
-  // summary: HDI code × payroll cut-off
-  var pays = Array.from(new Set(H.rows.map(function (r) { return r.cutoff + '|' + r.pay; }))).sort(function (a, b) { return b.split('|')[1].localeCompare(a.split('|')[1]); }), hk = Array.from(new Set(H.rows.map(function (r) { return r.hdi; })));
-  hk.sort(function (a, b) { return hdiRank(a) - hdiRank(b) || a.localeCompare(b); });
-  var sum = [['HDI Code', 'Company'].concat(pays.map(function (p) { return p.split('|')[0]; })).concat(['Total'])];
-  hk.forEach(function (k) { var r = H.rows.filter(function (x) { return x.hdi === k; }); sum.push([k, r[0].company].concat(pays.map(function (p) { return r.filter(function (x) { return x.cutoff + '|' + x.pay === p; }).length || ''; })).concat([r.length])); });
-  sum.push(['Total', ''].concat(pays.map(function (p) { return H.rows.filter(function (x) { return x.cutoff + '|' + x.pay === p; }).length; })).concat([H.rows.length]), [], ['Group of employees', H.prog], ['Payroll concerns raised in', H.cutLong]);
-  var ws2 = XLSX.utils.aoa_to_sheet(sum); ws2['!cols'] = [{ wch: 12 }, { wch: 30 }].concat(pays.map(function () { return { wch: 14 }; })).concat([{ wch: 8 }]);
-  for (var C2 = 0; C2 < sum[0].length; C2++) { for (var R2 = 0; R2 <= hk.length + 1; R2++) { var a2 = XLSX.utils.encode_cell({ r: R2, c: C2 }); if (!ws2[a2]) ws2[a2] = { t: 's', v: '' }; ws2[a2].s = R2 === 0 || R2 === hk.length + 1 ? HS : body(C2 >= 2 ? 0 : 1); } }
-  XLSX.utils.book_append_sheet(wb, ws2, 'Summary');
-  if (H.seg === 'SC') GROUPS.forEach(function (g) { var r = H.rows.filter(function (x) { return x.group === g; }); if (r.length) XLSX.utils.book_append_sheet(wb, sheet(r), g); });
+  // one sheet only (Sheet1), exactly like the file HR receives
   var a0 = D(H.s), b0 = D(H.e), nm = (H.grp ? H.grp.replace(/\W+/g, '') + '_' : '') + p2(a0.getDate()) + MON[a0.getMonth()] + '-' + p2(b0.getDate()) + MON[b0.getMonth()] + '_' + b0.getFullYear() + '_Payroll_Concerns';
   XLSX.writeFile(wb, (H.prog === 'CAPAREL' ? '' : H.prog.replace(/\W+/g, '_') + '_') + nm + (H.withResult ? '_with_HR_results' : '') + '.xlsx');
 }
@@ -1279,11 +1276,11 @@ PAGES.endorse = async function () {
       (nTest ? '<div class="alert ' + (incT ? 'warn' : 'info') + ' small">' + (incT ? '<b>Test Station concerns are included.</b> <a href="#/endorse' + qs({ prog: cur.prog, cut: cur.cutoff }) + '">Leave them out</a>' : nTest + ' Test Station concern(s) are left out of HR’s Excel. <a href="#/endorse' + qs({ prog: cur.prog, cut: cur.cutoff, test: 1 }) + '">Include them (for testing)</a>') + '</div>' : '') +
       '<div class="hero sm"><div><div class="kick light">' + e(PROGS[cur.prog].toUpperCase()) + ' · PAYROLL CONCERNS RAISED IN</div><h2>' + e(plabel(cur.cutoff, cur.end, true)) + '</h2><p>' + rows.length + ' concern(s) endorsed to HR, ready to submit · ' + Object.keys(hdis).length + ' HDI code(s) · ' + Object.keys(pays).length + ' payroll cut-off(s)' + (SG === 'SC' ? ' · ' + GROUPS.map(function (g) { return g + ' ' + hr.filter(function (r) { return r.group === g; }).length; }).join(' &nbsp; ') : '') + '</p>' +
       '<div class="paychips">' + Object.keys(pays).sort().reverse().map(function (p0) { return '<span>Payroll ' + e(plabel(pays[p0].s, pays[p0].e)) + ' <b>' + pays[p0].n + '</b></span>'; }).join('') + '</div></div></div>' +
-      '<div class="steps3"><div class="stp"><span>1</span><div><b>Download the Excel for HR</b><p class="muted small">HR’s layout: No., Company, Name, Station, Date(s) of Concern, Description of Concern, Payroll Cut-Off, Notes — one row per employee per payroll cut-off, sorted by HDI code. Plus a Summary sheet' + (SG === 'SC' ? ' and one sheet per group' : '') + '.</p><button class="btn" type="button" id="xl">⬇ Excel for HR</button></div></div>' +
+      '<div class="steps3"><div class="stp"><span>1</span><div><b>Download the Excel for HR</b><p class="muted small">Same file HR receives: one sheet with No., Company, Name, Station, Date(s) of Concern, Description of Concern, Payroll Cut-Off, Notes — one row per employee per payroll cut-off, by HDI code (this cut-off first), then station.</p><button class="btn" type="button" id="xl">⬇ Excel for HR</button></div></div>' +
       '<div class="stp"><span>2</span><div><b>Send it to HR</b><p class="muted small">Email or upload it the usual way.</p></div></div>' +
       '<div class="stp"><span>3</span><div><b>Mark as submitted</b><p class="muted small">Moves these concerns to “Submitted to HR” so stations see it. Then enter HR’s results there.</p><input class="inp" id="enote" placeholder="Note (optional), e.g. sent to HR ' + e(md(today())) + '"><button class="btn green" type="button" id="done">✓ Submitted to HR</button></div></div></div>' +
       '<div class="card flush"><div class="tw"><table class="t hrt"><thead><tr><th>No.</th><th>Company</th><th>Name</th><th>' + (SG === 'SC' ? 'Station' : 'Department') + '</th><th>Date(s) of Concern</th><th>Description of Concern</th><th>Payroll Cut-Off</th><th>Notes</th></tr></thead><tbody>' +
-      hr.map(function (r, i) { var ng = SG === 'SC' && (i === 0 || hr[i - 1].group !== r.group), nh = ng || i === 0 || hr[i - 1].hdi !== r.hdi; return (ng ? '<tr class="gh-grp g-' + r.group.toLowerCase() + '"><td colspan="8"><b>' + e(r.group) + '</b><em>' + hr.filter(function (z) { return z.group === r.group; }).length + '</em></td></tr>' : '') + (nh ? '<tr class="gh-hdi"><td colspan="8"><span class="hdi">' + e(r.hdi) + '</span><b>' + e(r.company) + '</b><em>' + hr.filter(function (z) { return z.group === r.group && z.hdi === r.hdi; }).length + '</em></td></tr>' : '') + '<tr class="rowlink' + (r.test ? ' is-test' : '') + '" data-href="#/view?id=' + r.id + '"><td>' + (i + 1) + '</td><td>' + e(r.company) + '</td><td><b>' + e(r.name) + '</b>' + (SG === 'SC' ? '<small>' + e(r.group) + '</small>' : '') + '</td><td>' + e(r.station) + '</td><td class="ml">' + e(r.date) + '</td><td class="ml">' + e(r.desc) + '</td><td class="nowrap"><span class="paypill' + (r.pay === r.raised ? '' : ' old') + '">' + e(r.cutoff) + '</span></td><td><small class="clip">' + e(String(r.notes).slice(0, 120)) + '</small></td></tr>'; }).join('') + '</tbody></table></div></div>';
+      hr.map(function (r, i) { var nh = i === 0 || hr[i - 1].hdi !== r.hdi; return (nh ? '<tr class="gh-hdi"><td colspan="8"><span class="hdi">' + e(r.hdi) + '</span><b>' + e(r.company) + '</b><em>' + hr.filter(function (z) { return z.hdi === r.hdi; }).length + '</em></td></tr>' : '') + '<tr class="rowlink' + (r.test ? ' is-test' : '') + '" data-href="#/view?id=' + r.id + '"><td>' + (i + 1) + '</td><td>' + e(r.company) + '</td><td><b>' + e(r.name) + '</b>' + (SG === 'SC' ? '<small>' + e(r.group) + '</small>' : '') + '</td><td>' + e(r.station) + '</td><td class="ml">' + e(r.date) + '</td><td class="ml">' + e(r.desc) + '</td><td class="nowrap"><span class="paypill' + (r.pay === r.raised ? '' : ' old') + '">' + e(r.cutoff) + '</span></td><td><small class="clip">' + e(String(r.notes).slice(0, 120)) + '</small></td></tr>'; }).join('') + '</tbody></table></div></div>';
   }
   var pg = await page('Payroll Concerns', 'Endorsed to HR · download the Excel and submit to HR', h);
   if (!cur) return;
