@@ -933,3 +933,5 @@ dialog.kmodal[open]{animation:kmin .18s ease-out}dialog.kmodal::backdrop{backgro
 @media (max-width:700px){.mtab td.stc{grid-column:1/-1}.mtab td.stc .macts .btn{flex:1 1 auto}}
 @media (min-width:701px){.mtab td.cname{min-width:135px}.mtab td[data-l="Description of Concern"]{min-width:165px}.mtab td[data-l="Status · HR result"]{min-width:165px;max-width:215px}.mtab th,.mtab td{padding-left:10px;padding-right:10px}}
 .mtab td.stc .macts .btn{width:auto!important;flex:1 1 auto;margin:0!important}
+
+:root{--kp-css-v:"85"}
