@@ -902,3 +902,13 @@ tr.noab-r td{background:#FFFBEA}
 .emplist td.cname small{display:block;color:var(--mut);font-size:12px;font-weight:600}
 .edrow .dr-n,.edrow .dr-x{margin-top:0}
 .vgrid>div{min-width:0}.df-2>div{min-width:0}.df p{overflow-wrap:anywhere}
+.tline li.tl-submitted:before{background:var(--violet)}
+.mtab td.ml{white-space:pre-line}.mtab td.r,.mtab th.r{text-align:right}.mtab td.c,.mtab th.c{text-align:center;width:36px}
+.mtab .amt{color:var(--green)}.mtab td small{display:block;color:var(--mut);font-size:12px;font-weight:600;margin-top:2px}
+.mtab tr.mg td{background:#F3F5FA;font-size:13px;padding:8px 12px}.mtab tr.mg b{font-weight:800;text-transform:uppercase;letter-spacing:.04em}
+.mtab tr.mg em{font-style:normal;font-weight:800;border-radius:99px;padding:1px 8px;margin:0 8px;color:#fff;background:var(--blue)}.mtab tr.mg span{color:var(--mut);font-weight:600}
+.mtab tr.mg strong{float:right;color:var(--green)}
+.mg-wa b{color:var(--green)}.mg-wa em{background:var(--green)!important}.mg-na b{color:var(--amber)}.mg-na em{background:var(--amber)!important}.mg-cp b{color:var(--violet)}.mg-cp em{background:var(--violet)!important}.mg-ip b{color:var(--blue)}
+@media (max-width:700px){.mtab tr.mg td{display:block}.mtab tr.mg strong{float:none;display:block;margin-top:4px}}
+@media (max-width:700px){.mtab tr.mg td{grid-column:1/-1}.mtab td[data-l="#"]{display:none}.mtab tr{grid-template-columns:1fr 1fr}}
+@media (max-width:700px){.mtab td.acts{display:flex;gap:6px;flex-wrap:wrap}.mtab td.acts .btn{flex:1 1 auto;width:auto}}
