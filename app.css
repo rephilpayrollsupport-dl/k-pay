@@ -1256,4 +1256,12 @@ small.rjt{display:block;margin-top:4px;color:#B3162B;font-weight:700;font-size:1
 .abk-why{margin-top:6px;font-size:13px;font-weight:700;color:#8A4B00}
 .at-bad{background:#FDE8EB;color:#B3162B}
 @media (max-width:860px){.alert.abk-al{flex-wrap:wrap}.alert.abk-al .btn{width:100%}}
-:root{--kp-css-v:"102"}
+
+/* v10.3 · attendance downloads + live search */
+.ad-fmt{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:6px}.ad-fmt .btn{justify-content:center;padding:14px 8px;font-size:15px}
+.ad-fmt .btn[disabled]{opacity:.4;cursor:not-allowed}
+.att-tools{align-items:center}.att-tools #attq{flex:1;min-width:200px}
+.as-top{margin:12px 0 4px}
+.seg-d{display:block;font-style:normal;font-size:11px;font-weight:600;color:var(--mut);line-height:1.25}
+.ch-full{display:block;font-size:13px;font-weight:700;opacity:.85;margin-top:2px}
+:root{--kp-css-v:"103"}
