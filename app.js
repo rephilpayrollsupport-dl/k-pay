@@ -1178,7 +1178,8 @@ function diffBlock(ch) {   // the "blueprint" of an edit: what changed, before â
 PAGES.view = async function () {
   var id = +S.q.id, admin = S.me.role === 'admin';
   var c = must(await sb.from('concerns').select('*').eq('id', id).maybeSingle());
-  if (!c) { flash('Concern not found.', 'bad'); return go(admin ? 'validate' : 'mine'); }
+  if (!c) { var mk = (await sb.rpc('merge_open', { p_id: id })).data; if (mk && mk !== id) { flash(ref(id) + ' was added to <b>' + ref(mk) + '</b> (same employee, same payroll cut-off).', 'info'); return go('view', { id: mk, q: S.q.q || '' }); }   // v9.5
+    flash('Concern not found.', 'bad'); return go(admin ? 'validate' : 'mine'); }
   if (!admin && S.me.role === 'station' && c.prog !== S.prog) { S.prog = c.prog; try { sessionStorage.setItem('pc_prog', S.prog); } catch (x) {} }
   var mine = c.user_id === S.me.id || (S.me.role === 'station' && c.station_id === S.me.station_id), ds = String(c.dates).split(',').filter(Boolean), it = itemsOf(c);
   var log = must(await sb.from('concern_log').select('*').eq('concern_id', id).order('id')) || [];
