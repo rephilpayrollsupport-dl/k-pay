@@ -1212,4 +1212,38 @@ body.v10{background:#F4F6FB}
 }
 .v10 .ph-cut{display:none}
 @media (max-width:860px){.v10 .ph-cut{display:block}}
-:root{--kp-css-v:"100"}
+
+
+/* v10.1 · rejected dates + notifications */
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.ditems input[name="rjd"]{width:20px;height:20px;accent-color:var(--red);cursor:pointer}
+.rj-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;padding:10px 12px;border:1px dashed #F3B9C1;border-radius:12px;background:#FFF8F9}
+.rj-bar .btn[disabled]{opacity:.45;cursor:not-allowed}
+.ditems tr.drej td{background:#FFF6F7}.ditems tr.drej s{color:var(--mut)}.ditems tr.drej .badge{margin-left:8px}
+.rj-why{margin-top:6px;font-size:13.5px;color:#9B1C2C}.rj-why small{display:block;color:var(--mut);margin-top:2px}
+.rj-note{margin-top:12px}
+small.rjt{display:block;margin-top:4px;color:#B3162B;font-weight:700;font-size:12px}
+.bell{position:relative;width:46px;height:46px;border-radius:12px;border:1px solid #E3E7F1;background:#fff;color:var(--navy);display:grid;place-items:center;text-decoration:none;flex:none}
+.bell:hover,.bell.on{color:var(--red);border-color:#F3B9C1}
+.bell em{position:absolute;top:-6px;right:-6px;min-width:20px;height:20px;padding:0 5px;border-radius:99px;background:var(--red);color:#fff;font:800 11px/20px inherit;font-family:inherit;font-style:normal;text-align:center;border:2px solid #fff;box-sizing:content-box}
+.v10 .mtop .bell{margin-left:auto;width:42px;height:42px}
+.v10 .mtop .mt-t{flex:1}
+.ntf-al{display:flex;align-items:center;gap:12px;background:#E8F0FD;border:1px solid #C9DAF6;border-radius:16px;padding:13px 18px;color:#1F4FA8;font-weight:600;text-decoration:none;margin-bottom:14px}
+.ntf-al>span{flex:1}.ntf-al em{display:flex;align-items:center;gap:6px;font-style:normal;font-weight:800}
+.ntf-top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.ntf-top .btn{display:inline-flex;align-items:center;gap:6px}.segtabs a b{background:var(--red);color:#fff;border-radius:99px;padding:0 7px;font-size:11.5px;margin-left:4px}
+.ntf-list{display:flex;flex-direction:column;gap:8px;max-width:860px}
+.ntf-day{font-size:11.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#8A91A8;margin:10px 4px 2px}
+.ntf{position:relative;display:flex;gap:14px;align-items:flex-start;background:#fff;border:1px solid #E6E9F2;border-radius:16px;padding:14px 40px 14px 14px;color:var(--ink);text-decoration:none}
+.ntf:hover{border-color:#C9D0E4;box-shadow:0 8px 20px rgba(15,31,91,.06)}
+.ntf.unread{background:#F7F9FF;border-color:#C9DAF6}
+.ntf-i{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;flex:none;background:#EEF1FA;color:var(--navy)}
+.n-rej .ntf-i{background:#FDE8EB;color:var(--red)}.n-ret .ntf-i{background:#FEF3DC;color:#B26B00}.n-ok .ntf-i{background:#E6F5EC;color:#127A45}
+.ntf-b{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.ntf-b small{font-size:11.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
+.ntf-b b{font-size:14.5px}.ntf-t{font-size:14px;color:#3C4660;white-space:pre-line}.ntf-b em{font-style:normal;font-size:12px;color:#8A91A8;margin-top:2px}
+.ntf-dot{position:absolute;right:16px;top:20px;width:10px;height:10px;border-radius:50%;background:var(--red)}
+.ntf-empty{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;padding:40px 20px;color:var(--mut)}.ntf-empty b{color:var(--ink);font-size:16px}.ntf-empty span{max-width:420px}
+@media (max-width:860px){.ntf{padding:12px 34px 12px 12px;gap:10px}.ntf-i{width:36px;height:36px}.ntf-al{padding:11px 12px;font-size:13.5px;border-radius:14px}.rj-bar .btn{width:100%}}
+
+@media (max-width:860px){.ditems thead{display:none}.ditems,.ditems tbody{display:block;width:100%}.ditems tr{display:grid;grid-template-columns:auto auto 1fr;align-items:center;gap:6px 10px;padding:12px;border-bottom:1px solid var(--line)}.ditems td{border:0;padding:0;background:none!important}.ditems tr.drej{background:#FFF6F7}.ditems td:last-child{grid-column:1/-1}.ditems td:empty{display:none}}
+:root{--kp-css-v:"101"}
