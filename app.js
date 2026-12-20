@@ -1138,7 +1138,7 @@ PAGES.raise = async function () {
     var base = { seg: isSC ? 'SC' : 'HO', prog: prog, station_id: isSC ? STID : null, department: isSC ? '' : f.department.value.trim(), emp_id: isSC && !TYPED ? EMP.id : f.emp_id.value.trim(),
       emp_name: isSC && !TYPED ? EMP.name : f.emp_name.value.trim().replace(/\s+/g, ' '), position: TYPED ? '' : isSC ? (EMP.pos || '') : f.position.value.trim() };
     if (TYPED) base.typed_name = base.emp_name;
-    var groups = groupsOf(items), keys = Object.keys(groups).sort(), company = isSC ? (st.company || '') : 'Head Office', ids = [];
+    var MERGED = [], groups = groupsOf(items), keys = Object.keys(groups).sort(), company = isSC ? (st.company || '') : 'Head Office', ids = [];
     try {
       busy(true, 'Saving…');
       if (isSC && !TYPED) { var ec = must(await sb.from('employees').select('company').eq('emp_id', base.emp_id).maybeSingle()); if (ec && ec.company) company = ec.company; }
@@ -1151,8 +1151,12 @@ PAGES.raise = async function () {
         else { var nid = must(await sb.from('concerns').insert(row).select('id').single()).id; ids.push(nid); var incs = Array.from(new Set(G.it.filter(function (x) { return x.inc; }).map(function (x) { return ref(x.inc); })));
           await logAct(nid, 'Raised and submitted', [edit ? 'Split from ' + ref(edit.id) + ' (another payroll cut-off)' : (keys.length > 1 ? 'Payroll cut-off ' + plabel(G.s, G.e, true) : ''), incs.length ? 'Add-back incomplete — raised again from ' + incs.join(', ') : ''].filter(Boolean).join(' · ') || null); }
       }
+      // v9.4: one concern per employee per payroll cut-off — dates for an employee who already has an open concern in the same payroll cut-off are added to it
+      for (var m = 0; m < ids.length; m++) { var kid = must(await sb.rpc('merge_open', { p_id: ids[m] })); if (kid && kid !== ids[m]) { MERGED.push(kid); ids[m] = kid; } }
+      ids = ids.filter(function (x, i) { return ids.indexOf(x) === i; });
     } catch (er) { busy(false); $('#rerr', pg).innerHTML = '<div class="alert bad">' + e(errText(er)) + (ids.length ? '<br>Saved so far: ' + ids.map(ref).join(', ') : '') + '</div>'; window.scrollTo(0, 0); return; }
     busy(false);
+    if (MERGED.length) flash('➕ Idinagdag ang mga petsa sa <b>' + Array.from(new Set(MERGED)).map(ref).join(', ') + '</b> — parehong empleyado at parehong payroll cut-off, kaya iisang concern lang.', 'info');
     flash(edit ? '✓ ' + ref(edit.id) + ' saved. Your changes are in its history.' + (ids.length > 1 ? ' New (other payroll cut-off): ' + ids.slice(1).map(ref).join(', ') + '.' : '') : '✓ Submitted to the Payroll team: <b>' + ids.map(ref).join(', ') + '</b>' + (ids.length > 1 ? ' — one per payroll cut-off' : '') + '. <a href="' + BACK + '">Raise another →</a>');
     if (ADM && !edit && ids.length > 1) return go('validate', { q: base.emp_id || base.emp_name });
     go(edit || ids.length === 1 ? 'view' : 'mine', edit || ids.length === 1 ? { id: ids[0] } : null);
@@ -1326,6 +1330,8 @@ function editDates(c) {
           must(await sb.from('concerns').update(upd).eq('id', c.id));
           must(await sb.from('concern_log').insert({ concern_id: c.id, user_id: S.me.id, who: S.me.name || userLabel(S.me.email), action: 'Dates edited by the Payroll team', note: $('#ednote', m).value.trim() || null, changes: { 'Dates and descriptions': { from: before, to: after } } }));
         });
+        var kid = must(await sb.rpc('merge_open', { p_id: c.id }));   // v9.4: same employee + same payroll cut-off → one concern
+        if (kid && kid !== c.id) { toast('✓ Dates saved and merged into ' + ref(kid) + ' (same employee, same payroll cut-off).'); fin(false); return go('view', { id: kid, q: S.q.q || '' }); }
         toast('✓ Dates saved.'); fin(true);
       } catch (er) {}
     };
