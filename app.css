@@ -1086,3 +1086,10 @@ body.login4 #root{display:grid;grid-template-columns:47fr 53fr;min-height:100vh}
   .l4-form{padding:26px 18px 40px}.l4-h{font-size:30px}
 }
 :root{--kp-css-v:"92"}
+/* ===== v9.3 · validating queue bar (only RBI / only FGI → next, next) ===== */
+.vqbar{display:flex;align-items:center;gap:16px;flex-wrap:wrap;background:#1B2F7E;color:#fff;border-radius:16px;padding:12px 16px 12px 20px;margin-bottom:14px;box-shadow:0 8px 22px rgba(27,47,126,.18)}
+.vqbar .vq-l{flex:1 1 240px;min-width:0}.vqbar .vq-l small{display:block;font-size:11px;font-weight:800;letter-spacing:.12em;color:#FFD200}.vqbar .vq-l b{font-size:17px}
+.vqbar .vq-n{font-size:14px;color:#C9D3F5;white-space:nowrap}.vqbar .vq-n b{font-size:22px;color:#fff}
+.vqbar .vq-b{display:flex;gap:8px;flex-wrap:wrap}.vqbar .btn.ghost{background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.25)}
+.vqbar .btn.ghost:hover{background:rgba(255,255,255,.22)}
+:root{--kp-css-v:"93"}
