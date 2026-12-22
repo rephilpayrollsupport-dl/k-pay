@@ -12,7 +12,9 @@ var S = { user: null, me: null, seg: null, prog: null, set: {}, dl: {}, types: [
 var PROGS = { CAP: 'CAPAREL', SSCC: 'SSCC', HO: 'Head Office' }, PROG_DESC = { CAP: 'Cashiers, pump attendants, relievers', SSCC: 'Supervisors and Cash Custodians', HO: 'Head-Office employees' }, SEGMENTS = { SC: 'SSCC & CAPAREL', HO: 'Head-Office Employees' }, PROG_OF_SEG = { SC: ['CAP', 'SSCC'], HO: ['HO'] };
 var ALLPROGS = ['CAP', 'SSCC', 'HO'], DLGROUPS = { CAP: ['CAP'], SH: ['SSCC', 'HO'] }, DLGROUP_NAME = { CAP: 'CAPAREL', SH: 'SSCC & Head-Office Employees' };
 function tgrp(prog) { return prog === 'CAP' ? 'CAP' : 'SH'; }
-function typesFor(prog) { return (S.typesAll || []).filter(function (t) { return t.active && (t.grp || 'CAP') === tgrp(prog); }).map(function (t) { return t.name; }); }
+function isOth(prog, t) { return prog === 'CAP' && /^\s*others?\b/i.test(t || ''); }   // v10.5: CAPAREL has no “Others” — the real description must be picked
+function hasOth(c) { return effItems(c).some(function (x) { return isOth(c.prog, x.desc || c.type); }); }
+function typesFor(prog) { return (S.typesAll || []).filter(function (t) { return t.active && (t.grp || 'CAP') === tgrp(prog) && !isOth(prog, t.name); }).map(function (t) { return t.name; }); }
 var GROUPS = ['NORTH', 'SOUTH', 'VISMIN'], STATUSES = ['Draft', 'Submitted', 'Returned', 'Validated', 'Rejected', 'Endorsed'], OUTCOMES = ['With Add-back', 'No Add-back', 'Complete Payment'];
 var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], DAYL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 var ERR = {
@@ -23,6 +25,7 @@ var ERR = {
   NO_STATION: 'Pick the station.', NO_DATES: 'Add at least one date.', BAD_DATE: 'Check the year of the date — type the full year (e.g. 2026).', BAD_STATUS: 'That change is not allowed.', NOT_ALLOWED: 'You are not allowed to do that.',
   INVITE_INVALID: 'The email or invite code is not right, or the code was already used.', 'Database error saving new user': 'The email or invite code is not right, or the code was already used.',
   'Invalid login credentials': 'Wrong email/username or password.', SHORT_PASSWORD: 'The password needs at least 8 characters.',
+  PICK_DESC: '“Others” is no longer used in CAPAREL. Pick the real Description of Concern for each date.',
   NO_OPEN_CUTOFF: 'No cut-off is open for raising concerns right now. The Payroll team opens it.',
   ALREADY_DONE: 'This concern is already done (HR result is in), so it cannot be re-raised.', NOT_EDITABLE: 'This concern can no longer be edited. Re-raise it instead.',
   LOGIN_TAKEN: 'That email/username is already used by another login.', STATION_HAS_LOGIN: 'This station already has a login. Change its email or password instead.', BAD_LOGIN: 'Type an email or a username.'
@@ -1040,17 +1043,18 @@ PAGES.raise = async function () {
   }
   function parseDesc(desc) {   // "Tag — specify" → { t, sp }
     desc = String(desc || '').replace(INC_RE, ''); var hit = types.filter(function (t) { return desc === t || desc.indexOf(t + ' — ') === 0; }).sort(function (a, b) { return b.length - a.length; })[0];
+    if (isOth(prog, desc)) return { t: '', sp: '', old: desc };   // v10.5
     if (hit) return { t: hit, sp: desc.slice(hit.length + 3) };
     if (desc) { types = types.concat([desc]); return { t: desc, sp: '' }; }
     return { t: '', sp: '' };
   }
-  var ITEMS = edit ? itemsOf(edit).map(function (x) { var pd = parseDesc(x.desc || edit.type); return { d: x.d, t: pd.t, sp: pd.sp, inc: x.inc || 0 }; }) : String(S.q.dates || '').split(',').filter(Boolean).map(function (d) { return { d: d, t: '', sp: '', inc: +S.q.inc || 0 }; });
+  var ITEMS = edit ? itemsOf(edit).map(function (x) { var pd = parseDesc(x.desc || edit.type); return { d: x.d, t: pd.t, sp: pd.sp, old: pd.old || '', inc: x.inc || 0 }; }) : String(S.q.dates || '').split(',').filter(Boolean).map(function (d) { return { d: d, t: '', sp: '', inc: +S.q.inc || 0 }; });
   if (!ITEMS.length) ITEMS.push({ d: '', t: '', sp: '' });
   var depts = [];
   if (!isSC) { var dd = must(await sb.from('concerns').select('department').eq('seg', 'HO').neq('department', '').limit(1000)) || []; depts = Array.from(new Set(dd.map(function (x) { return x.department; }))).sort(); }
   var h = (edit && edit.status === 'Returned' ? '<div class="alert warn"><b>Returned by the Payroll team:</b> ' + e(edit.admin_note || '') + '</div>' : '') +
     (edit ? '<div class="alert info">You are editing <b>' + ref(edit.id) + '</b>. What you change is saved in its history (before → after).</div>' : cutBanner(prog, STID)) +
-    (S.q.inc && !edit ? '<div class="alert warn"><b>Add-back incomplete:</b> you are raising the dates of ' + ref(+S.q.inc) + ' again because its add-back was not complete. Pick the description and add a short note in “Others” if needed.</div>' : '') +
+    (S.q.inc && !edit ? '<div class="alert warn"><b>Add-back incomplete:</b> you are raising the dates of ' + ref(+S.q.inc) + ' again because its add-back was not complete. Pick the description that fits, e.g. “With Adjustment but Incomplete”.</div>' : '') +
     '<div id="rerr"></div><form class="raise" id="raise"><div class="card">';
   if (TYPED) h += '<div class="step-h"><span>1</span><div><h3>Employee</h3><p class="muted small">Type the employee’s complete name. The Payroll team’s list finds the employee’s details.</p></div></div><div class="fgrid"><label class="span2">Employee full name<input class="inp" name="emp_name" value="' + e(EMP.name) + '" placeholder="Last name, First name Middle name" autocomplete="off" autocapitalize="words" required></label>' +
     '<label>Employee No. <span class="hint muted">· if you know it</span><input class="inp" name="emp_id" value="' + e(EMP.id) + '" inputmode="numeric" autocomplete="off" placeholder="e.g. 2026001234"></label><label>Station<input class="inp" value="' + e(st.name || '') + '" disabled></label></div><div id="emcheck" class="emcheck"></div>';
@@ -1090,7 +1094,7 @@ PAGES.raise = async function () {
     for (var w = 0; w < ITEMS.length; w++) if (ITEMS[w].d && HAVE[ITEMS[w].d] && !warned[ITEMS[w].d]) { await warnDate(ITEMS[w].d); }
   }
   // ----- Date + Description of Concern (tagging) rows
-  function sync() { $$('.drow', box).forEach(function (r, i) { var o = ITEMS[i] || {}, d = $('input[type=date]', r).value; ITEMS[i] = { d: d, t: $('select', r).value, sp: $('.dr-sp input', r) ? $('.dr-sp input', r).value : o.sp || '', inc: o.d === d ? o.inc || 0 : 0 }; }); }
+  function sync() { $$('.drow', box).forEach(function (r, i) { var o = ITEMS[i] || {}, d = $('input[type=date]', r).value; ITEMS[i] = { d: d, t: $('select', r).value, sp: $('.dr-sp input', r) ? $('.dr-sp input', r).value : o.sp || '', old: o.old || '', inc: o.d === d ? o.inc || 0 : 0 }; }); }
   function dates() { return ITEMS.map(function (x) { return x.d; }).filter(Boolean).sort(); }
   function issue(x, i) {
     if (!x.d) return null; if (x.d > today()) return ['bad', md(x.d) + ' has not happened yet.'];
@@ -1105,7 +1109,7 @@ PAGES.raise = async function () {
       var dd = x.d ? D(x.d) : null, oth = OTHERS.test(x.t) && !/delivery/i.test(x.t), is = issue(x, i), pp = x.d ? payPeriod(prog, x.d) : null;
       return '<div class="drow v3' + (is ? ' has-' + is[0] : '') + '"><div class="dr-n">' + (i + 1) + '</div><label class="dr-d">Date<input class="inp" type="date" min="2020-01-01" max="' + today() + '" value="' + e(x.d) + '" required><small>' + (dd ? DAYL[dd.getDay()] + (pp ? ' · <span class="paychip">Payroll ' + e(plabel(pp[0], pp[1])) + '</span>' : '') : '&nbsp;') + '</small></label>' +
         '<label class="dr-t">Description of Concern<select class="inp" required><option value="">Pick the description…</option>' + types.map(function (t, k) { return '<option value="' + e(t) + '"' + (x.t === t ? ' selected' : '') + '>' + (k + 1) + '. ' + e(t) + '</option>'; }).join('') + '</select>' +
-        (oth ? '<span class="dr-sp"><input class="inp" value="' + e(x.sp) + '" placeholder="Specify the concern" maxlength="200"></span>' : '') + '</label>' +
+        (oth ? '<span class="dr-sp"><input class="inp" value="' + e(x.sp) + '" placeholder="Specify the concern" maxlength="200"></span>' : '') + (x.old && !x.t ? '<small class="bad">Before: “' + e(x.old) + '”. “Others” is no longer used — pick the real description.</small>' : '') + '</label>' +
         '<button type="button" class="dr-x" data-rm="' + i + '" title="Remove this date" aria-label="Remove this date"' + (ITEMS.length < 2 ? ' disabled' : '') + '>×</button>' +
         (is ? '<div class="dr-warn' + (is[0] === 'inc' ? ' inc' : is[0] === 'ab' ? ' ab' : '') + '">' + (is[0] === 'dup' || is[0] === 'ab' ? '⚠ ' : is[0] === 'inc' ? '↻ ' : '') + e(is[1]) + (is[2] ? ' <a href="#/view?id=' + is[2] + '" target="_blank">Open it →</a>' : '') +
           (is[0] === 'ab' ? '<span class="dr-ch"><button type="button" class="btn sm amber" data-inc="' + i + '">Yes, incomplete — raise again</button><button type="button" class="btn sm ghost" data-rm="' + i + '">Remove this date</button></span>' : is[0] === 'inc' ? ' <button type="button" class="lnk" data-uninc="' + i + '">Undo</button>' : '') + '</div>' : '') + '</div>';
@@ -1363,7 +1367,7 @@ PAGES.view = async function () {
   if (admin && ['Submitted', 'Returned', 'Rejected'].indexOf(c.status) >= 0) {
     var tl = typesFor(c.prog), cur = effItems(c);
     h += '<div class="card act"><h3>Validate this concern</h3>' + (c.reraise_count ? '<div class="alert warn small">↻ Re-raised ' + c.reraise_count + ' time(s) — see the note in the history.</div>' : '') + (dupes.length ? '<div class="alert warn small">Same employee and date also in: ' + dupes.map(function (d) { return '<a href="#/view?id=' + d.id + '">' + ref(d.id) + '</a> (' + e(d.status) + ')'; }).join(' ') + '</div>' : '') +
-      '<form class="form" id="af"><div class="tagfix"><b>Tagging per date (correct it if needed)</b>' + cur.map(function (x, i) { var opts = tl.indexOf(x.desc) < 0 ? [x.desc].concat(tl) : tl; return '<label class="tf-r"><span>' + e(dshort(x.d)) + '</span><select class="inp sm" data-fix="' + i + '">' + opts.map(function (t) { return '<option' + (x.desc === t ? ' selected' : '') + '>' + e(t) + '</option>'; }).join('') + '</select></label>'; }).join('') + '</div>' +
+      (hasOth(c) ? '<div class="alert warn small"><b>Tagged “Others”.</b> CAPAREL no longer uses it. Pick the real description below, or return it so the station picks it.</div>' : '') + '<form class="form" id="af"><div class="tagfix"><b>Tagging per date (correct it if needed)</b>' + cur.map(function (x, i) { var ot = isOth(c.prog, x.desc), opts = !ot && tl.indexOf(x.desc) < 0 ? [x.desc].concat(tl) : tl; return '<label class="tf-r"><span>' + e(dshort(x.d)) + '</span><select class="inp sm" data-fix="' + i + '">' + (ot ? '<option value="">Pick the real description… (station chose: ' + e(x.desc) + ')</option>' : '') + opts.map(function (t) { return '<option' + (x.desc === t ? ' selected' : '') + '>' + e(t) + '</option>'; }).join('') + '</select></label>'; }).join('') + '</div>' +
       '<label>Notes for HR <span class="hint muted">· goes to the Notes column of HR’s Excel</span><textarea class="inp" name="hrnote" rows="2" placeholder="e.g. From SS: not included in payroll — tagged AWOL by mistake.">' + e(c.hr_note || '') + '</textarea></label>' +
       '<label>Note to the ' + (c.seg === 'HO' ? 'user' : 'station') + ' <span class="hint muted">· needed for Return / Reject</span><textarea class="inp" name="note" rows="2" placeholder="e.g. Checked in HDI: only one log 6:03 AM. Please file OB."></textarea></label>' +
       '<div class="btnrow"><button class="btn green" type="button" data-do="validate">✓ Validate</button>' + (c.status === 'Submitted' ? '<button class="btn amber" type="button" data-do="return">↩ Return</button><button class="btn ghost danger" type="button" data-do="reject">✕ Reject</button>' : '') + '</div><p class="muted small">' + (vq ? 'After you choose, the next <b>' + e(vq.label) + '</b> concern opens.' : 'After you choose, the next concern to validate opens.') + '</p></form></div>';
@@ -1409,6 +1413,7 @@ PAGES.view = async function () {
       }
       if (d === 'validate') {
         var fixed = effItems(c).map(function (x, i) { return { d: x.d, desc: $('[data-fix="' + i + '"]', f).value }; }), orig = itemsOf(c), changed = fixed.filter(function (x) { var o = orig.filter(function (y) { return y.d === x.d; })[0]; return !o || o.desc !== x.desc; });
+        if (fixed.some(function (x) { return !x.desc; })) return toast('Pick the real Description of Concern for each date first (“Others” is no longer used).', true);
         var fi = changed.length ? fixed : null, ft = fi ? Array.from(new Set(fixed.map(function (x) { return x.desc; }))).join('; ') : '';
         var hn = f.hrnote.value.trim().slice(0, 500);
         await run('Saving…', async function () { must(await sb.from('concerns').update({ status: 'Validated', final_items: fi, final_type: ft, hr_note: hn, admin_note: note || null, reviewed_by: S.me.id, reviewed_at: new Date().toISOString() }).eq('id', id)); await logAct(id, 'Validated', ((changed.length ? 'Tagging corrected: ' + changed.map(function (x) { return dshort(x.d) + ' → ' + x.desc; }).join('; ') + '. ' : '') + note).trim()); });
@@ -1442,7 +1447,7 @@ function editDates(c) {
     $('#edx', m).onclick = function () { fin(false); }; m.addEventListener('close', function () { fin(false); });
     $('#edsave', m).onclick = async function () {
       var its = rows.map(function (x) { var o = { d: x.d, desc: String(x.desc).trim() }; if (x.inc) o.inc = x.inc; return o; }), seen = {}, bad = '';
-      its.forEach(function (x, i) { if (!x.d) bad = bad || 'Line ' + (i + 1) + ': pick the date.'; else if (x.d > today()) bad = bad || 'Line ' + (i + 1) + ': the date has not happened yet.'; else if (seen[x.d]) bad = bad || md(x.d) + ' is in the list twice.'; else if (!x.desc) bad = bad || 'Line ' + (i + 1) + ': type the description.'; seen[x.d] = 1; });
+      its.forEach(function (x, i) { if (!x.d) bad = bad || 'Line ' + (i + 1) + ': pick the date.'; else if (x.d > today()) bad = bad || 'Line ' + (i + 1) + ': the date has not happened yet.'; else if (seen[x.d]) bad = bad || md(x.d) + ' is in the list twice.'; else if (!x.desc) bad = bad || 'Line ' + (i + 1) + ': type the description.'; else if (isOth(c.prog, x.desc)) bad = bad || 'Line ' + (i + 1) + ': “Others” is no longer used — pick the real description.'; seen[x.d] = 1; });
       if (!its.length) bad = 'Keep at least one date.'; if (bad) return toast(e(bad), true);
       its.sort(function (a, b) { return a.d.localeCompare(b.d); });
       var line = function (x) { return md(x.d) + ': ' + x.desc; }, before = effItems(c).map(line).join('\n'), after = its.map(line).join('\n');
@@ -1507,8 +1512,8 @@ PAGES.validate = async function () {
   inC.forEach(function (c) { var pp = payOf(c); pays[pp[0]] = pays[pp[0]] || { s: pp[0], e: pp[1], n: 0 }; pays[pp[0]].n++; });
   var gn = {}; inC.forEach(function (c) { var g0 = grpOf(c) || '—'; gn[g0] = (gn[g0] || 0) + 1; });
   var pre = inC.filter(function (c) { if (pay && payOf(c)[0] !== pay) return false; if (grp && grpOf(c) !== grp) return false; if (text && [c.emp_name, place(c), c.details, c.department, c.emp_id].join(' ').toLowerCase().indexOf(text) < 0) return false; return true; });
-  var rows = pre.filter(function (c) { return (!hdi || hdiOf(c) === hdi) && (S.q.ab !== '1' || S.abHits[c.id]); });
-  var cur = { prog: prog, cut: cut, grp: grp, q: S.q.q || '', hdi: hdi, pay: pay, ab: S.q.ab || '' };
+  var rows = pre.filter(function (c) { return (!hdi || hdiOf(c) === hdi) && (S.q.ab !== '1' || S.abHits[c.id]) && (S.q.oth !== '1' || hasOth(c)); });
+  var cur = { prog: prog, cut: cut, grp: grp, q: S.q.q || '', hdi: hdi, pay: pay, ab: S.q.ab || '', oth: S.q.oth || '' };
   function link(k, v) { var o = Object.assign({}, cur); o[k] = v; if (k === 'prog') { o.cut = ''; o.pay = ''; o.hdi = ''; } if (k === 'cut') o.pay = ''; return '#/validate' + qs(o); }
   var ordered = sortAdmin(rows.slice());
   var qlabel = [hdi ? hdi + (hdiName(hdi) !== hdi ? ' · ' + hdiName(hdi) : '') : '', prog ? PROGS[prog] : '', grp, cut ? 'raised ' + plabel(cut, (inP.filter(function (c) { return c.cutoff === cut; })[0] || {}).cutoff_end) : '', pay ? 'payroll ' + plabel(pay, (pays[pay] || {}).e) : '', S.q.q ? '“' + S.q.q + '”' : ''].filter(Boolean).join(' · ') || 'All concerns';
@@ -1516,6 +1521,8 @@ PAGES.validate = async function () {
   var h = concernsTabs('validate');
   var nAb = all.filter(function (c) { return S.abHits[c.id]; }).length;   // v10.2
   if (nAb) h += '<div class="alert abk-al"><span>₱</span><div><b>' + nAb + ' concern' + (nAb > 1 ? 's have' : ' has') + ' a date that was already added back</b> (or already paid in full) — in K-Pay or in HR’s add-back report. Open it to check, then reject those dates.</div>' + (S.q.ab === '1' ? '<a class="btn sm ghost" href="' + link('ab', '') + '">Show all</a>' : '<a class="btn sm" href="' + link('ab', '1') + '">Show only these</a>') + '</div>';
+  var nOth = all.filter(hasOth).length;   // v10.5
+  if (nOth) h += '<div class="alert warn row"><div><b>' + nOth + ' CAPAREL concern' + (nOth > 1 ? 's are' : ' is') + ' still tagged “Others”</b>, which is no longer used. Open it and pick the real description, or return it so the station picks it.</div>' + (S.q.oth === '1' ? '<a class="btn sm ghost" href="' + link('oth', '') + '">Show all</a>' : '<a class="btn sm" href="' + link('oth', '1') + '">Show only these</a>') + '</div>';
   var progBar = '<div class="segtabs big"><a href="' + link('prog', '') + '" class="' + (!prog ? 'on' : '') + '">All <small>' + all.length + '</small></a>' + progs.map(function (pg) { return '<a href="' + link('prog', pg) + '" class="' + (prog === pg ? 'on' : '') + '">' + e(PROGS[pg]) + ' <small>' + (pn[pg] || 0) + '</small></a>'; }).join('') + '</div>';
   if (!all.length) h += progBar;
   if (!all.length) h += '<div class="done-box"><div>✓</div><h2>All caught up</h2><p class="muted">No concern is waiting to be validated.</p><a class="btn" href="#/endorse">Go to Endorsed to HR →</a></div>';
@@ -1535,6 +1542,7 @@ PAGES.validate = async function () {
   $$('[data-b]', pg).forEach(function (b) { b.onclick = async function () {
     var ids = $$('input[name="ids"]:checked', pg).map(function (x) { return +x.value; }), note = $('#bnote', pg).value.trim(), d = b.dataset.b;
     if (d === 'return' && note.length < 3) return toast('Write a note when returning.', true);
+    if (d === 'validate') { var no = all.filter(function (c) { return ids.indexOf(c.id) >= 0 && hasOth(c); }); if (no.length) return toast('Still tagged “Others”: ' + no.slice(0, 6).map(function (c) { return ref(c.id); }).join(', ') + (no.length > 6 ? ' and ' + (no.length - 6) + ' more' : '') + '. Open and pick the real description, or return them.', true); }
     if (d === 'return' && !confirm('Return the selected concerns?')) return;
     if (d === 'delete') {
       if (!confirm('Delete ' + ids.length + ' concern(s)? They are removed for the stations too, with their history. This cannot be undone.')) return;
@@ -2077,6 +2085,7 @@ PAGES.settings = async function () {
     ev.preventDefault();
     function lines(v) { return Array.from(new Set(v.split(/\r?\n/).map(function (l) { return l.trim().slice(0, 120); }).filter(Boolean))); }
     var cap = lines(ev.target.cap.value), sh = lines(ev.target.sh.value);
+    if (cap.some(function (l) { return isOth('CAP', l); })) return toast('“Others” is no longer used in CAPAREL. Add the real description instead, e.g. “Unpaid Night Differential”.', true);
     if (!cap.length || !sh.length) return toast('Keep at least one kind of concern in each list.', true);
     var clash = cap.filter(function (x) { return sh.indexOf(x) >= 0; }); if (clash.length) return toast('Use a different name in each list: ' + e(clash.join(', ')), true);
     await run('Saving…', async function () { must(await sb.from('concern_types').update({ active: false }).neq('id', 0));
@@ -2500,14 +2509,13 @@ function upxNew(cuts) {
 }
 
 /* ================= v9: Manual & Tagging Guide (for stations, Head Office and the Payroll team) ================= */
-function tagObjs(prog) { return (S.typesAll || []).filter(function (t) { return t.active && (t.grp || 'CAP') === tgrp(prog); }); }
+function tagObjs(prog) { return (S.typesAll || []).filter(function (t) { return t.active && (t.grp || 'CAP') === tgrp(prog) && !isOth(prog, t.name); }); }
 var TG_GROUPS = [
   ['duty', 'Hindi bayad ang duty', '#1E6FE6', function (n) { return /^unpaid duty:|^unpaid rest day/i.test(n) && n.indexOf('&') < 0; }],
   ['ded', 'May maling bawas (deduction)', '#B87700', function (n) { return /^wrong/i.test(n) && n.indexOf('&') < 0; }],
   ['ot', 'Hindi bayad ang OT', '#5B3CC4', function (n) { return /^unpaid ot/i.test(n) && n.indexOf('&') < 0; }],
   ['both', 'Dalawang problema sa iisang araw', '#0F1F5B', function (n) { return n.indexOf('&') >= 0; }],
-  ['adj', 'May add-back na pero kulang', '#1E7A4C', function (n) { return /adjustment/i.test(n); }],
-  ['oth', 'Wala sa listahan', '#5F6680', function (n) { return /^others/i.test(n); }]
+  ['adj', 'May add-back na pero kulang', '#1E7A4C', function (n) { return /adjustment/i.test(n); }]
 ];
 function tagCard(t, i, col, admin) {
   return '<div class="tg-card"><div class="tg-no" style="background:' + col + '">' + (i + 1) + '</div><div class="tg-b"><h4>' + e(t.name) + '</h4>' +
@@ -2518,7 +2526,7 @@ function tagGuideHTML(prog, admin) {
   var L = tagObjs(prog), n = 0;
   if (!L.length) return '<p class="muted">No tagging set up yet.</p>';
   var h = '<div class="tg-rules"><div><i>1</i><b>Isang date, isang tag</b><span>Bawat araw ay may sariling description. “+ Add date” para sa ibang araw.</span></div><div><i>2</i><b>Alamin muna ang problema</b><span>Duty? OT? Maling bawas? Tingnan ang HR Attendance.</span></div>' +
-    '<div><i>3</i><b>Dalawang problema sa isang araw?</b><span>Gamitin ang tag na may “&amp;”.</span></div><div><i>4</i><b>Wala sa listahan?</b><span>Piliin ang “Others” at i-type ang detalye.</span></div></div>';
+    '<div><i>3</i><b>Dalawang problema sa isang araw?</b><span>Gamitin ang tag na may “&amp;”.</span></div><div><i>4</i><b>Hindi sigurado?</b><span>Piliin ang talagang nangyari. Kung walang tugma, i-message muna ang Payroll Support.</span></div></div>';
   if (tgrp(prog) === 'CAP') {
     var used = {};
     TG_GROUPS.forEach(function (G) {
@@ -2533,8 +2541,7 @@ function tagGuideHTML(prog, admin) {
       ['May maling bawas?', [['Late (maling schedule)', 'Wrong Late Deduction: Due to Wrong Schedule'], ['Undertime', 'Wrong Undertime Deduction']]],
       ['Hindi bayad ang OT?', [['Late filing', 'Unpaid OT: Due to Late Filing'], ['Holiday ang date', 'Unpaid OT: Holiday']]],
       ['Duty at OT, parehong may problema?', [['Mali ang schedule', 'Unpaid Duty & OT: Due to Wrong Schedule'], ['Walang log', 'Unpaid Duty & OT: Due to No Log In/Out'], ['Late + OT', 'Wrong Late Deduction & Unpaid OT']]],
-      ['May add-back na pero kulang?', [['Kulang ang add-back', 'With Adjustment but Incomplete']]],
-      ['Wala sa itaas?', [['I-type ang detalye', 'Others']]]
+      ['May add-back na pero kulang?', [['Kulang ang add-back', 'With Adjustment but Incomplete']]]
     ].map(function (q) { var ch = q[1].filter(function (z) { return L.some(function (t) { return t.name === z[1]; }); }); if (!ch.length) return ''; return '<div class="tq"><b>' + e(q[0]) + '</b><div>' + ch.map(function (z) { return '<span class="tq-c">' + e(z[0]) + ' <em>→ ' + e(z[1]) + '</em></span>'; }).join('') + '</div></div>'; }).join('') + '</div>';
   } else h += '<div class="tg-list">' + L.map(function (t, i) { return tagCard(t, i, '#0E7C86', admin); }).join('') + '</div>';
   return h;
