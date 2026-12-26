@@ -1329,4 +1329,6 @@ dialog.attv[open]{display:flex;flex-direction:column;gap:12px}dialog.attv::backd
 .oxbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px}
 .oxr{display:flex;flex-direction:column;gap:8px}.oxr label{display:flex;flex-direction:row;align-items:center;gap:12px;border:1.5px solid var(--line);border-radius:12px;padding:12px 14px;cursor:pointer}.oxr label:has(input:checked){border-color:var(--navy);background:#F3F6FF}.oxr input{width:18px;height:18px;margin:0;flex:none;accent-color:var(--navy)}.oxr small{display:block;color:var(--mut);font-weight:500}
 .bulkbar [data-b="inctag"]{background:#FFD91A;border-color:#FFD91A;color:#0F1F5B}
-:root{--kp-css-v:"112"}
+.eqs{position:relative}.eqs .inp{flex:1 1 260px}#eqf [hidden],.eqh[hidden],.hrt tr[hidden]{display:none!important}
+.eqo{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}.eqo a{background:#fff;border:1px solid #C9DAF6;border-radius:99px;padding:5px 12px;text-decoration:none;font-weight:600}
+:root{--kp-css-v:"113"}
